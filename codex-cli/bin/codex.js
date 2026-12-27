@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Unified entry point for the Codex CLI.
+// npm entry point for ClosedAI CodeY.
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "fs";
@@ -106,7 +106,7 @@ function findCodexExecutable() {
           ? "vp install -g @openai/codex@latest"
           : "npm install -g @openai/codex@latest";
   throw new Error(
-    `Missing optional dependency ${platformPackage}. Reinstall Codex: ${updateCommand}`,
+    `Missing optional dependency ${platformPackage}. Reinstall CodeY: ${updateCommand}`,
   );
 }
 

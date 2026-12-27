@@ -8,5 +8,5 @@ expression: "format!(\"{composer}\\n\\n{exit}\")"
   ← for agents · ? for shortcuts
 
 To continue this session, run:
-  codex resume ROOT_ID
-Or run codex resume --all and select Review changes.
+  codey resume ROOT_ID
+Or run codey resume --all and select Review changes.

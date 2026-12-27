@@ -15,7 +15,7 @@ use std::path::PathBuf;
     version,
     mut_arg("cloud", |arg| arg.global(true)),
     mut_arg("cloud_env", |arg| arg.global(true)),
-    override_usage = "codex exec [OPTIONS] [PROMPT]\n       codex exec [OPTIONS] <COMMAND> [ARGS]"
+    override_usage = "codey exec [OPTIONS] [PROMPT]\n       codey exec [OPTIONS] <COMMAND> [ARGS]"
 )]
 pub struct Cli {
     #[command(flatten)]
@@ -60,7 +60,7 @@ pub struct Cli {
     )]
     pub remote_auth_token_env: Option<String>,
 
-    /// Error out when config.toml contains fields that are not recognized by this version of Codex.
+    /// Error out when config.toml contains fields that are not recognized by this version of CodeY.
     #[arg(long = "strict-config", global = true, default_value_t = false)]
     pub strict_config: bool,
 
@@ -76,7 +76,7 @@ pub struct Cli {
     #[arg(long, value_enum, value_name = "PROGRAM", global = true)]
     pub cyber_access_program: Option<CyberAccessProgramCliArg>,
 
-    /// Allow running Codex outside a Git repository.
+    /// Allow running CodeY outside a Git repository.
     #[arg(long = "skip-git-repo-check", global = true, default_value_t = false)]
     pub skip_git_repo_check: bool,
 

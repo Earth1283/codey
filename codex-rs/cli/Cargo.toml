@@ -4,7 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 build = "build.rs"
-default-run = "codex"
+default-run = "codey"
+
+[[bin]]
+name = "codey"
+path = "src/codey.rs"
+test = false
 
 [[bin]]
 name = "codex"

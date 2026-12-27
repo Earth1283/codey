@@ -14,7 +14,7 @@ rustPlatform.buildRustPackage (_: {
   env.PKG_CONFIG_PATH = lib.makeSearchPathOutput "dev" "lib/pkgconfig" (
     [ openssl ] ++ lib.optionals stdenv.isLinux [ libcap ]
   );
-  pname = "codex-rs";
+  pname = "codey";
   inherit version;
   cargoLock.lockFile = ./Cargo.lock;
   doCheck = false;
@@ -47,9 +47,9 @@ rustPlatform.buildRustPackage (_: {
   };
 
   meta = with lib; {
-    description = "OpenAI Codex command‑line interface rust implementation";
+    description = "ClosedAI CodeY command-line coding agent";
     license = licenses.asl20;
-    homepage = "https://github.com/openai/codex";
-    mainProgram = "codex";
+    homepage = "https://github.com/Earth1283/codey";
+    mainProgram = "codey";
   };
 })

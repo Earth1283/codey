@@ -1,3 +1,3 @@
-# Getting started with Codex CLI
+# Getting started with ClosedAI CodeY
 
-For an overview of Codex CLI features, see [this documentation](https://developers.openai.com/codex/cli/features#running-in-interactive-mode).
+Run `codey --help` to see the available commands. For an overview of the underlying CLI features, see the [upstream documentation](https://developers.openai.com/codex/cli/features#running-in-interactive-mode).
