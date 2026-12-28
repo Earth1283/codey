@@ -385,15 +385,16 @@ pub(crate) enum AppEvent {
         result: crate::app::remote_control::Outcome,
     },
     WebRemote(crate::web_remote::WebRemoteCommand),
-    WebRemoteStarted {
-        port: u16,
-        running: crate::web_remote::RunningWebServer,
-    },
-    WebRemoteStartFailed {
-        port: u16,
-        error: String,
-    },
+    WebRemoteStarted,
     WebRemoteClientAction(crate::web_remote::WebClientAction),
+    ReadContextUsage {
+        from_web: bool,
+    },
+    ContextUsageLoaded {
+        key: ThreadKey,
+        from_web: bool,
+        result: Result<codex_app_server_protocol::ThreadContextUsageResponse, String>,
+    },
     WebRemotePlanPromptOpened {
         markdown: Option<String>,
         context_usage_label: Option<String>,

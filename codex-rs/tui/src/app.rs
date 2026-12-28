@@ -235,6 +235,7 @@ mod config_panel;
 mod config_persistence;
 pub(crate) mod config_toggles;
 mod connector_mentions;
+mod context_usage;
 mod conversation_workspace;
 mod daemon_menu;
 mod daybreak;
@@ -346,10 +347,10 @@ mod view_history;
 mod view_navigation;
 mod view_routing;
 mod voice_owner;
-mod web_remote;
 #[cfg(test)]
 #[path = "app/warnings_tests.rs"]
 mod warnings_tests;
+mod web_remote;
 mod working_directory;
 mod workspace_hud;
 

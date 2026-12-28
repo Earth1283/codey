@@ -1,12 +1,15 @@
 //! Self-contained web remote control server for interactive `codey` sessions.
 //!
-//! Serves an embedded minimalist HTML/CSS/JS interface (`ui.html`) on `0.0.0.0:<port>`
-//! (default `9000`) and bridges live transcript updates, approvals, plan mode/files,
+//! Serves an embedded HTML interface on loopback by default and requires pairing
+//! before bridging live transcript updates, approvals, plan mode/files,
 //! `/goal` controls, and dynamic model/effort settings (including GPT 6.3 Astra
 //! `Persistent` mode) over a bidirectional WebSocket at `/ws`.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::io;
+use std::net::Ipv4Addr;
+use std::net::SocketAddrV4;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,6 +21,7 @@ use std::time::UNIX_EPOCH;
 
 use axum::Json;
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::extract::State;
 use axum::extract::ws::Message;
 use axum::extract::ws::WebSocket;
@@ -25,8 +29,10 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::http::StatusCode;
 use axum::http::Uri;
 use axum::http::header;
+use axum::middleware;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::post;
 use codex_app_server_protocol::CommandExecutionApprovalDecision;
@@ -58,7 +64,6 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::app_event::AppEvent;
@@ -67,9 +72,13 @@ use crate::exec_command::strip_bash_lc_and_escape;
 use crate::status::format_tokens_compact;
 use crate::token_usage::TokenUsageInfo;
 
-pub(crate) const DEFAULT_WEB_PORT: u16 = 9000;
+mod host_stats;
+mod pairing;
+mod uploads;
+
+const DEFAULT_WEB_PORT: u16 = 9000;
 pub(crate) const UI_HTML: &str = include_str!("ui.html");
-const USAGE_MESSAGE: &str = "Usage: /web [port|status|stop] (default port: 9000)";
+const USAGE_MESSAGE: &str = "Usage: /web [port] [--host 127.0.0.1|0.0.0.0] [--dangerously-use-unauthed] or /web [status|pair|stop]";
 const MAX_TRANSCRIPT_ITEMS: usize = 400;
 const MAX_SAVED_TRANSCRIPT_ITEMS: usize = 80;
 const MAX_SAVED_TRANSCRIPT_BYTES: usize = 256 * 1024;
@@ -82,32 +91,69 @@ const DEFAULT_CONTEXT_WINDOW: i64 = 200_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WebRemoteCommand {
-    Start { port: u16 },
+    Start(WebRemoteConfig),
     Stop,
     Status,
+    Pair,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WebRemoteConfig {
+    pub(crate) addr: SocketAddrV4,
+    pub(crate) allow_unauthenticated: bool,
+}
+
+impl Default for WebRemoteCommand {
+    fn default() -> Self {
+        Self::Start(WebRemoteConfig {
+            addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, DEFAULT_WEB_PORT),
+            allow_unauthenticated: false,
+        })
+    }
 }
 
 pub(crate) fn parse_web_command_args(args: &str) -> Result<WebRemoteCommand, String> {
-    let trimmed = args.trim();
-    if trimmed.is_empty() {
-        return Ok(WebRemoteCommand::Start {
-            port: DEFAULT_WEB_PORT,
-        });
+    match args.trim() {
+        "stop" | "off" => return Ok(WebRemoteCommand::Stop),
+        "status" => return Ok(WebRemoteCommand::Status),
+        "pair" => return Ok(WebRemoteCommand::Pair),
+        _ => {}
     }
-    let parts: Vec<&str> = trimmed.split_whitespace().collect();
-    match parts.as_slice() {
-        ["stop"] | ["off"] => Ok(WebRemoteCommand::Stop),
-        ["status"] => Ok(WebRemoteCommand::Status),
-        ["--port", port_str] => parse_port(port_str).map(|port| WebRemoteCommand::Start { port }),
-        [single] => {
-            if let Some(port_str) = single.strip_prefix("--port=") {
-                parse_port(port_str).map(|port| WebRemoteCommand::Start { port })
-            } else {
-                parse_port(single).map(|port| WebRemoteCommand::Start { port })
-            }
+    let mut parts = args.split_whitespace();
+    let mut host = None;
+    let mut port = None;
+    let mut allow_unauthenticated = false;
+    while let Some(arg) = parts.next() {
+        if arg == "--dangerously-use-unauthed" && !allow_unauthenticated {
+            allow_unauthenticated = true;
+            continue;
         }
-        _ => Err(USAGE_MESSAGE.to_string()),
+        let (option, value) = match arg.split_once('=') {
+            Some(pair) => pair,
+            None if matches!(arg, "--host" | "--port") => {
+                (arg, parts.next().ok_or_else(|| USAGE_MESSAGE.to_string())?)
+            }
+            None => ("--port", arg),
+        };
+        match option {
+            "--host" if host.is_none() => {
+                host = Some(match value {
+                    "127.0.0.1" => Ipv4Addr::LOCALHOST,
+                    "0.0.0.0" => Ipv4Addr::UNSPECIFIED,
+                    _ => return Err(USAGE_MESSAGE.to_string()),
+                });
+            }
+            "--port" if port.is_none() => port = Some(parse_port(value)?),
+            _ => return Err(USAGE_MESSAGE.to_string()),
+        }
     }
+    Ok(WebRemoteCommand::Start(WebRemoteConfig {
+        addr: SocketAddrV4::new(
+            host.unwrap_or(Ipv4Addr::LOCALHOST),
+            port.unwrap_or(DEFAULT_WEB_PORT),
+        ),
+        allow_unauthenticated,
+    }))
 }
 
 fn parse_port(raw: &str) -> Result<u16, String> {
@@ -156,7 +202,9 @@ pub(crate) enum WebClientAction {
     SendMessage {
         text: String,
         #[serde(default)]
-        attachments: Vec<String>,
+        upload_ids: Vec<uuid::Uuid>,
+        #[serde(default)]
+        upload_request: Option<String>,
     },
     Interrupt,
     ResolveApproval {
@@ -243,6 +291,8 @@ pub(crate) struct WebRateLimitView {
     pub used_pct: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resets_at_unix: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -564,25 +614,12 @@ impl WebRemoteState {
     }
 }
 
-pub(crate) struct RunningWebServer {
-    pub(crate) port: u16,
+struct RunningWebServer {
+    config: WebRemoteConfig,
+    pairing: Option<Arc<pairing::Pairing>>,
+    client_count: Arc<AtomicUsize>,
     shutdown: CancellationToken,
-    task: JoinHandle<()>,
-}
-
-impl std::fmt::Debug for RunningWebServer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RunningWebServer")
-            .field("port", &self.port)
-            .finish()
-    }
-}
-
-impl RunningWebServer {
-    fn stop(self) {
-        self.shutdown.cancel();
-        self.task.abort();
-    }
+    uploads: Arc<uploads::Uploads>,
 }
 
 impl Drop for RunningWebServer {
@@ -598,13 +635,17 @@ struct ServerContext {
     events_tx: broadcast::Sender<String>,
     app_event_tx: AppEventSender,
     client_count: Arc<AtomicUsize>,
+    pairing: Option<Arc<pairing::Pairing>>,
+    shutdown: CancellationToken,
+    uploads: Arc<uploads::Uploads>,
+    #[cfg(target_os = "linux")]
+    cpu: Arc<host_stats::CpuSampler>,
 }
 
 pub(crate) struct WebRemoteBridge {
     state: Arc<RwLock<WebRemoteState>>,
     events_tx: broadcast::Sender<String>,
     app_event_tx: AppEventSender,
-    client_count: Arc<AtomicUsize>,
     running: Option<RunningWebServer>,
 }
 
@@ -615,92 +656,102 @@ impl WebRemoteBridge {
             state: Arc::new(RwLock::new(WebRemoteState::default())),
             events_tx,
             app_event_tx,
-            client_count: Arc::new(AtomicUsize::new(0)),
             running: None,
         }
     }
 
     pub(crate) fn running_port(&self) -> Option<u16> {
-        self.running.as_ref().map(|server| server.port)
+        self.running_config().map(|config| config.addr.port())
+    }
+
+    pub(crate) fn running_config(&self) -> Option<WebRemoteConfig> {
+        self.running.as_ref().map(|server| server.config)
     }
 
     pub(crate) fn client_count(&self) -> usize {
-        self.client_count.load(Ordering::Relaxed)
+        self.running
+            .as_ref()
+            .map_or(0, |server| server.client_count.load(Ordering::Relaxed))
     }
 
-    pub(crate) fn spawn_start(&self, port: u16) {
-        let state = Arc::clone(&self.state);
-        let events_tx = self.events_tx.clone();
-        let app_event_tx = self.app_event_tx.clone();
-        let client_count = Arc::clone(&self.client_count);
-        let notify_tx = self.app_event_tx.clone();
-
+    pub(crate) fn start(&mut self, mut config: WebRemoteConfig) -> io::Result<()> {
+        let listener = std::net::TcpListener::bind(config.addr)?;
+        listener.set_nonblocking(true)?;
+        let listener = TcpListener::from_std(listener)?;
+        let port = listener.local_addr()?.port();
+        config.addr.set_port(port);
+        let shutdown = CancellationToken::new();
+        let pairing =
+            (!config.allow_unauthenticated).then(|| Arc::new(pairing::Pairing::new(port)));
+        let client_count = Arc::new(AtomicUsize::new(0));
+        let uploads = Arc::new(uploads::Uploads::default());
+        let router = build_router(ServerContext {
+            port,
+            state: Arc::clone(&self.state),
+            events_tx: self.events_tx.clone(),
+            app_event_tx: self.app_event_tx.clone(),
+            client_count: Arc::clone(&client_count),
+            pairing: pairing.clone(),
+            shutdown: shutdown.clone(),
+            uploads: Arc::clone(&uploads),
+            #[cfg(target_os = "linux")]
+            cpu: Arc::default(),
+        });
+        let shutdown_for_task = shutdown.clone();
         tokio::spawn(async move {
-            let bind_addr = format!("0.0.0.0:{port}");
-            match TcpListener::bind(&bind_addr).await {
-                Ok(listener) => {
-                    let bound_port = listener
-                        .local_addr()
-                        .map(|addr| addr.port())
-                        .unwrap_or(port);
-                    let shutdown = CancellationToken::new();
-                    let ctx = ServerContext {
-                        port: bound_port,
-                        state,
-                        events_tx,
-                        app_event_tx,
-                        client_count,
-                    };
-                    let router = build_router(ctx);
-                    let shutdown_for_task = shutdown.clone();
-                    let task = tokio::spawn(async move {
-                        let result = axum::serve(listener, router)
-                            .with_graceful_shutdown(async move {
-                                shutdown_for_task.cancelled().await;
-                            })
-                            .await;
-                        if let Err(err) = result {
-                            tracing::warn!("web remote server exited with error: {err}");
-                        }
-                    });
-                    tracing::info!("web remote control listening on http://0.0.0.0:{bound_port}");
-                    notify_tx.send(AppEvent::WebRemoteStarted {
-                        port: bound_port,
-                        running: RunningWebServer {
-                            port: bound_port,
-                            shutdown,
-                            task,
-                        },
-                    });
-                }
-                Err(err) => {
-                    notify_tx.send(AppEvent::WebRemoteStartFailed {
-                        port,
-                        error: err.to_string(),
-                    });
-                }
+            let result = axum::serve(listener, router)
+                .with_graceful_shutdown(shutdown_for_task.cancelled_owned())
+                .await;
+            if let Err(err) = result {
+                tracing::warn!("web remote server exited with error: {err}");
             }
         });
+        self.running = Some(RunningWebServer {
+            config,
+            pairing,
+            client_count,
+            shutdown,
+            uploads,
+        });
+        Ok(())
     }
 
-    pub(crate) fn attach_running(&mut self, running: RunningWebServer) {
-        if let Some(previous) = self.running.take() {
-            previous.stop();
-        }
-        self.running = Some(running);
+    pub(crate) fn issue_pairing_code(&self) -> Option<(String, u64)> {
+        let running = self.running.as_ref()?;
+        let pairing = running.pairing.as_ref()?;
+        Some((pairing.issue_code(), pairing::PAIRING_LIFETIME.as_secs()))
     }
 
     pub(crate) fn stop(&mut self) -> Option<u16> {
-        let server = self.running.take()?;
-        let port = server.port;
-        server.stop();
-        Some(port)
+        self.running.take().map(|server| server.config.addr.port())
     }
 
     fn broadcast(&self, payload: Value) {
         if let Ok(text) = serde_json::to_string(&payload) {
             let _ = self.events_tx.send(text);
         }
+    }
+
+    pub(crate) fn publish_context_usage(&self, text: &str) {
+        self.broadcast(json!({ "type": "context_usage", "text": text }));
+    }
+
+    pub(crate) fn prepare_uploaded_message(
+        &self,
+        text: String,
+        ids: &[uuid::Uuid],
+        images_supported: bool,
+        local_files_supported: bool,
+    ) -> Result<(crate::chatwidget::UserMessage, Vec<String>), &'static str> {
+        self.running
+            .as_ref()
+            .ok_or("The web listener stopped.")?
+            .uploads
+            .prepare_message(text, ids, images_supported, local_files_supported)
+    }
+
+    pub(crate) fn publish_upload_result(&self, request: Option<&str>, error: Option<&str>) {
+        self.broadcast(json!({ "type": "upload_result", "request": request, "error": error }));
     }
 
     pub(crate) fn shows_thread(&self, thread_id: Option<ThreadId>) -> bool {
@@ -1211,7 +1262,8 @@ impl WebRemoteBridge {
                         })
                         .collect::<Vec<_>>()
                         .join("\n");
-                    if !text.is_empty() {
+                    let attachments = image_attachment_names(content);
+                    if !text.is_empty() || !attachments.is_empty() {
                         let key = format!("user-{id}");
                         let should_emit = if let Ok(mut state) = self.state.write() {
                             let duplicate = state
@@ -1225,7 +1277,7 @@ impl WebRemoteBridge {
                                     "key": key,
                                     "type": "user",
                                     "text": text,
-                                    "attachments": Vec::<String>::new(),
+                                    "attachments": attachments,
                                 }));
                                 true
                             } else {
@@ -1239,7 +1291,7 @@ impl WebRemoteBridge {
                                 "type": "user_message",
                                 "id": key,
                                 "text": text,
-                                "attachments": Vec::<String>::new(),
+                                "attachments": attachments,
                             }));
                         }
                     }
@@ -1379,6 +1431,9 @@ impl WebRemoteBridge {
                             diff: None,
                         },
                     );
+                }
+                ThreadItemPayload::WebSearch(search) => {
+                    self.record_tool_call("tool_completed", web_search_call(search));
                 }
                 ThreadItemPayload::Reasoning { id, summary, .. } => {
                     let key = format!("think-{id}");
@@ -1737,6 +1792,45 @@ fn tool_output_tail(text: &str) -> &str {
     &text[text.ceil_char_boundary(text.len().saturating_sub(MAX_TOOL_OUTPUT_BYTES))..]
 }
 
+fn image_attachment_names(content: &[UserInput]) -> Vec<String> {
+    content
+        .iter()
+        .filter_map(|item| match item {
+            UserInput::Image { .. } => Some("Image".to_string()),
+            UserInput::LocalImage { path, .. } => Some(path.file_name().map_or_else(
+                || "Image".to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn web_search_call(search: &codex_app_server_protocol::WebSearchItem) -> WebToolCallView {
+    use codex_app_server_protocol::WebSearchAction;
+    let (verb, arg) = match &search.action {
+        Some(WebSearchAction::OpenPage { url }) => {
+            ("Opened", url.as_deref().unwrap_or(&search.query))
+        }
+        Some(WebSearchAction::FindInPage { url, .. }) => {
+            ("Searched", url.as_deref().unwrap_or(&search.query))
+        }
+        _ => ("Searched", search.query.as_str()),
+    };
+    WebToolCallView {
+        id: search.id.clone(),
+        verb: verb.to_string(),
+        verb_tone: Some("search".to_string()),
+        arg: tool_output_tail(arg).to_string(),
+        meta: Vec::new(),
+        kind: "text".to_string(),
+        expanded: false,
+        started_at: None,
+        output: None,
+        diff: None,
+    }
+}
+
 pub(crate) fn turn_plan_item(notification: &TurnPlanUpdatedNotification) -> Value {
     json!({
         "key": "turn-plan",
@@ -1775,10 +1869,11 @@ pub(crate) fn saved_transcript<'a>(
                     })
                     .collect::<Vec<_>>()
                     .join("\n");
-                if text.is_empty() {
+                let attachments = image_attachment_names(content);
+                if text.is_empty() && attachments.is_empty() {
                     continue;
                 }
-                json!({ "key": format!("user-{id}"), "type": "user", "text": excerpt(&text) })
+                json!({ "key": format!("user-{id}"), "type": "user", "text": excerpt(&text), "attachments": attachments })
             }
             ThreadItemPayload::AgentMessage { id, text, .. } if !text.is_empty() => {
                 json!({ "key": format!("asst-{id}"), "type": "assistant", "markdown": excerpt(text) })
@@ -1809,16 +1904,22 @@ pub(crate) fn saved_transcript<'a>(
                     .iter()
                     .take(8)
                     .map(|change| {
+                        let diff = (change.diff.len() <= MAX_SAVED_ITEM_BYTES)
+                            .then(|| parse_unified_diff_lines(&change.diff));
                         json!({
                             "id": format!("{id}-{}", change.path),
                             "verb": "Edited",
                             "verbTone": "edit",
                             "arg": excerpt(&change.path),
-                            "kind": "text",
+                            "kind": if diff.is_some() { "diff" } else { "text" },
+                            "diff": diff,
                         })
                     })
                     .collect::<Vec<_>>();
                 json!({ "key": format!("edit-{id}"), "type": "tools", "calls": calls })
+            }
+            ThreadItemPayload::WebSearch(search) => {
+                json!({ "key": format!("search-{}", search.id), "type": "tools", "calls": [web_search_call(search)] })
             }
             _ => continue,
         };
@@ -2115,15 +2216,30 @@ fn build_mcp_elicitation_options() -> (Vec<WebApprovalOption>, Vec<String>) {
 
 fn build_router(ctx: ServerContext) -> Router {
     Router::new()
-        .route("/", get(serve_ui))
-        .route("/index.html", get(serve_ui))
-        .route("/health", get(serve_health))
+        .route("/api/auth", get(|| async { StatusCode::NO_CONTENT }))
         .route("/api/snapshot", get(serve_snapshot))
         .route("/api/files", get(serve_files))
         .route("/api/diff", get(serve_diff))
+        .route("/api/host-stats", get(host_stats::read))
+        .route(
+            "/api/uploads",
+            post(uploads::upload).layer(DefaultBodyLimit::max(uploads::MAX_UPLOAD_BYTES)),
+        )
+        .route("/api/uploads/{id}", delete(uploads::remove))
         .route("/api/plans", get(serve_plans))
         .route("/api/plan-file", post(save_plan_file))
         .route("/ws", get(ws_upgrade))
+        .route_layer(middleware::from_fn_with_state(
+            ctx.clone(),
+            pairing::require_pairing,
+        ))
+        .route("/", get(serve_ui))
+        .route("/index.html", get(serve_ui))
+        .route("/health", get(serve_health))
+        .route(
+            "/api/pair",
+            post(pairing::pair).layer(DefaultBodyLimit::max(256)),
+        )
         .with_state(ctx)
 }
 
@@ -2133,6 +2249,7 @@ async fn serve_ui() -> Response {
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
             (header::CACHE_CONTROL, "no-store"),
+            (header::X_FRAME_OPTIONS, "DENY"),
         ],
         UI_HTML,
     )
@@ -2227,7 +2344,7 @@ fn walk_workspace_files(root: &Path, needle: &str) -> Vec<String> {
     results
 }
 
-async fn serve_diff(State(ctx): State<ServerContext>) -> Json<WebDiffResponse> {
+async fn serve_diff(State(ctx): State<ServerContext>, uri: Uri) -> Json<WebDiffResponse> {
     let cwd = ctx
         .state
         .read()
@@ -2236,26 +2353,117 @@ async fn serve_diff(State(ctx): State<ServerContext>) -> Json<WebDiffResponse> {
     if !cwd.is_dir() {
         return Json(WebDiffResponse::default());
     }
-    let mut raw = run_git_diff(&cwd, &["diff", "--unified=3"]).await;
+    if uri
+        .query()
+        .is_some_and(|query| query.split('&').any(|part| part == "accurate=true"))
+    {
+        return Json(accurate_working_diff(&cwd).await);
+    }
+    let mut raw = run_git_diff(
+        &cwd,
+        &["diff", "--no-ext-diff", "--no-textconv", "--unified=3"],
+    )
+    .await
+    .unwrap_or_default();
     if raw.trim().is_empty() {
-        raw = run_git_diff(&cwd, &["diff", "--cached", "--unified=3"]).await;
+        raw = run_git_diff(
+            &cwd,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--cached",
+                "--unified=3",
+            ],
+        )
+        .await
+        .unwrap_or_default();
     }
     Json(parse_git_diff(&raw))
 }
 
-async fn run_git_diff(cwd: &Path, args: &[&str]) -> String {
-    let Ok(output) = tokio::process::Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .await
-    else {
-        return String::new();
+async fn run_git_diff(cwd: &Path, args: &[&str]) -> Option<String> {
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::process::Command::new("git")
+            .args(["-c", "core.quotePath=false", "-c", "core.fsmonitor=false"])
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .current_dir(cwd)
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    (output.status.success() || (args.contains(&"--no-index") && output.status.code() == Some(1)))
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+async fn accurate_working_diff(cwd: &Path) -> WebDiffResponse {
+    const DIFF_ARGS: &[&str] = &[
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--diff-algorithm=myers",
+        "--minimal",
+        "--no-indent-heuristic",
+        "--unified=3",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    let head = run_git_diff(cwd, &["rev-parse", "--verify", "HEAD"]).await;
+    let base = match head {
+        Some(head) => head,
+        None => run_git_diff(cwd, &["hash-object", "-t", "tree", "--stdin"])
+            .await
+            .unwrap_or_default(),
     };
-    if !output.status.success() {
-        return String::new();
+    let mut args = DIFF_ARGS.to_vec();
+    args.extend([base.trim(), "--", "."]);
+    let (tracked, untracked) = tokio::join!(
+        run_git_diff(cwd, &args),
+        run_git_diff(
+            cwd,
+            &[
+                "ls-files",
+                "-z",
+                "--others",
+                "--exclude-standard",
+                "--",
+                "."
+            ]
+        ),
+    );
+    let mut response = parse_git_diff(&tracked.unwrap_or_default());
+    let untracked = untracked.unwrap_or_default();
+    let untracked: Vec<String> = untracked
+        .split_terminator('\0')
+        .map(str::to_owned)
+        .collect();
+    let files = futures::stream::iter(untracked)
+        .map(|file| async move {
+            let mut args = DIFF_ARGS.to_vec();
+            let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+            args.extend(["--no-index", "--", null, file.as_str()]);
+            run_git_diff(cwd, &args).await.map(|patch| {
+                let mut diff = parse_git_diff(&patch);
+                if let [entry] = diff.files.as_mut_slice() {
+                    entry.path = file;
+                }
+                diff
+            })
+        })
+        .buffered(4);
+    futures::pin_mut!(files);
+    while let Some(file) = files.next().await {
+        if let Some(file) = file {
+            response.total_add += file.total_add;
+            response.total_del += file.total_del;
+            response.files.extend(file.files);
+        }
     }
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    response
 }
 
 pub(crate) fn parse_git_diff(raw: &str) -> WebDiffResponse {
@@ -2286,33 +2494,41 @@ pub(crate) fn parse_git_diff(raw: &str) -> WebDiffResponse {
 
     let mut old_ln = 0usize;
     let mut new_ln = 0usize;
+    let mut in_hunk = false;
     for line in raw.lines() {
         if let Some(rest) = line.strip_prefix("diff --git ") {
             flush(&mut files, &mut cur_path, &mut cur_lines);
-            let path = rest
-                .split_whitespace()
-                .nth(1)
-                .map(|p| p.strip_prefix("b/").unwrap_or(p).to_string());
+            let path = rest.rsplit_once(" b/").map(|(_, path)| path.to_string());
             cur_path = path;
-            continue;
-        }
-        if line.starts_with("--- ")
-            || line.starts_with("+++ ")
-            || line.starts_with("index ")
-            || line.starts_with("new file mode")
-            || line.starts_with("deleted file mode")
-        {
+            in_hunk = false;
             continue;
         }
         if line.starts_with("@@") {
             let (o, n) = parse_hunk_header(line);
             old_ln = o;
             new_ln = n;
+            in_hunk = true;
             cur_lines.push(WebDiffLine {
                 t: "hunk".to_string(),
                 n: String::new(),
                 s: line.to_string(),
             });
+            continue;
+        }
+        if !in_hunk {
+            if let Some(path) = line
+                .strip_prefix("+++ ")
+                .or_else(|| line.strip_prefix("--- "))
+                && path != "/dev/null"
+            {
+                cur_path = Some(git_diff_path(path));
+            } else if line.starts_with("Binary files ") {
+                cur_lines.push(WebDiffLine {
+                    t: "hunk".to_string(),
+                    n: String::new(),
+                    s: "Binary files differ".to_string(),
+                });
+            }
             continue;
         }
         if cur_path.is_none() {
@@ -2334,8 +2550,7 @@ pub(crate) fn parse_git_diff(raw: &str) -> WebDiffResponse {
                 s: rest.to_string(),
             });
             old_ln += 1;
-        } else {
-            let rest = line.strip_prefix(' ').unwrap_or(line);
+        } else if let Some(rest) = line.strip_prefix(' ') {
             cur_lines.push(WebDiffLine {
                 t: "ctx".to_string(),
                 n: new_ln.to_string(),
@@ -2343,6 +2558,12 @@ pub(crate) fn parse_git_diff(raw: &str) -> WebDiffResponse {
             });
             old_ln += 1;
             new_ln += 1;
+        } else if line == "\\ No newline at end of file" {
+            cur_lines.push(WebDiffLine {
+                t: "hunk".to_string(),
+                n: String::new(),
+                s: line.to_string(),
+            });
         }
     }
     flush(&mut files, &mut cur_path, &mut cur_lines);
@@ -2351,6 +2572,18 @@ pub(crate) fn parse_git_diff(raw: &str) -> WebDiffResponse {
         total_del,
         files,
     }
+}
+
+fn git_diff_path(path: &str) -> String {
+    let path = path.trim_end_matches('\t');
+    let path = path
+        .strip_prefix('"')
+        .and_then(|path| path.strip_suffix('"'))
+        .unwrap_or(path);
+    path.strip_prefix("a/")
+        .or_else(|| path.strip_prefix("b/"))
+        .unwrap_or(path)
+        .to_string()
 }
 
 fn parse_unified_diff_lines(diff: &str) -> Vec<WebDiffLine> {
@@ -2585,7 +2818,14 @@ async fn save_plan_file(
 }
 
 async fn ws_upgrade(ws: WebSocketUpgrade, State(ctx): State<ServerContext>) -> Response {
-    ws.on_upgrade(move |socket| handle_ws_client(socket, ctx))
+    let shutdown = ctx.shutdown.clone();
+    ws.on_upgrade(move |socket| async move {
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => {}
+            () = handle_ws_client(socket, ctx) => {}
+        }
+    })
 }
 
 struct ClientCountGuard(Arc<AtomicUsize>);
@@ -2643,21 +2883,33 @@ mod tests {
 
     #[test]
     fn parse_web_command_args_handles_defaults_ports_and_controls() {
+        let loopback = |port| {
+            Ok(WebRemoteCommand::Start(WebRemoteConfig {
+                addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, port),
+                allow_unauthenticated: false,
+            }))
+        };
+        assert_eq!(parse_web_command_args(""), loopback(9000));
+        assert_eq!(parse_web_command_args("8080"), loopback(8080));
+        assert_eq!(parse_web_command_args("--port 8123"), loopback(8123));
+        assert_eq!(parse_web_command_args("--port=7777"), loopback(7777));
         assert_eq!(
-            parse_web_command_args(""),
-            Ok(WebRemoteCommand::Start { port: 9000 })
+            parse_web_command_args("--host 0.0.0.0 --port=8123"),
+            Ok(WebRemoteCommand::Start(WebRemoteConfig {
+                addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 8123),
+                allow_unauthenticated: false,
+            }))
         );
         assert_eq!(
-            parse_web_command_args("8080"),
-            Ok(WebRemoteCommand::Start { port: 8080 })
+            parse_web_command_args("8123 --dangerously-use-unauthed --host 0.0.0.0"),
+            Ok(WebRemoteCommand::Start(WebRemoteConfig {
+                addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 8123),
+                allow_unauthenticated: true,
+            }))
         );
         assert_eq!(
-            parse_web_command_args("--port 8123"),
-            Ok(WebRemoteCommand::Start { port: 8123 })
-        );
-        assert_eq!(
-            parse_web_command_args("--port=7777"),
-            Ok(WebRemoteCommand::Start { port: 7777 })
+            parse_web_command_args("8123 --host=127.0.0.1"),
+            loopback(8123)
         );
         assert_eq!(
             parse_web_command_args("status"),
@@ -2665,9 +2917,12 @@ mod tests {
         );
         assert_eq!(parse_web_command_args("stop"), Ok(WebRemoteCommand::Stop));
         assert_eq!(parse_web_command_args("off"), Ok(WebRemoteCommand::Stop));
+        assert_eq!(parse_web_command_args("pair"), Ok(WebRemoteCommand::Pair));
         assert!(parse_web_command_args("0").is_err());
         assert!(parse_web_command_args("abc").is_err());
         assert!(parse_web_command_args("9000 extra").is_err());
+        assert!(parse_web_command_args("--host 192.0.2.1").is_err());
+        assert!(parse_web_command_args("--host").is_err());
     }
 
     #[test]
@@ -2743,6 +2998,55 @@ index 1111111..2222222 100644
         assert_eq!(parsed.files[0].path, "src/lib.rs");
     }
 
+    #[tokio::test]
+    async fn accurate_diff_includes_index_worktree_and_untracked_files() {
+        let repo = tempfile::tempdir().unwrap();
+        let dir = repo.path();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("staged file"), "old\n").unwrap();
+        std::fs::write(dir.join("working file"), "old\n").unwrap();
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=Codey",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "Initial",
+        ]);
+        std::fs::write(dir.join("staged file"), "new\n").unwrap();
+        git(&["add", "staged file"]);
+        std::fs::write(dir.join("working file"), "++ changed\n").unwrap();
+        std::fs::write(dir.join("new file"), "untracked\n").unwrap();
+
+        let diff = accurate_working_diff(dir).await;
+        assert_eq!((diff.total_add, diff.total_del), (3, 2));
+        assert!(diff.files.iter().any(|file| file.path == "staged file"));
+        assert!(diff.files.iter().any(|file| file.path == "new file"));
+        assert!(diff.files.iter().any(|file| {
+            file.path == "working file"
+                && file
+                    .lines
+                    .iter()
+                    .any(|line| line.t == "add" && line.s == "++ changed")
+        }));
+    }
+
     #[test]
     fn discovers_proposed_approved_and_workspace_plans() {
         let ws = tempfile::tempdir().expect("ws tempdir");
@@ -2768,7 +3072,7 @@ index 1111111..2222222 100644
         let ws = tempfile::tempdir().expect("ws tempdir");
         std::fs::write(ws.path().join("plan.md"), "# Plan\nInitial").unwrap();
         let (tx, mut rx) = unbounded_channel();
-        let bridge = WebRemoteBridge::new(AppEventSender::new(tx));
+        let mut bridge = WebRemoteBridge::new(AppEventSender::new(tx));
         bridge.sync_metadata(WebMetadataSnapshot {
             cwd: ws.path().to_path_buf(),
             codex_home: ws.path().to_path_buf(),
@@ -2783,48 +3087,48 @@ index 1111111..2222222 100644
             goal: None,
             token_info: None,
             rate_limits: vec![WebRateLimitView {
-                label: "5-hour window".to_string(),
+                label: "5-hour limit".to_string(),
                 used_pct: 22,
                 resets_at: Some("3h 12m".to_string()),
+                resets_at_unix: Some(1_800_000_000),
             }],
             latest_plan_markdown: Some("# Live Plan\n- check".to_string()),
             running: false,
         });
 
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let ctx = ServerContext {
-            port,
-            state: Arc::clone(&bridge.state),
-            events_tx: bridge.events_tx.clone(),
-            app_event_tx: bridge.app_event_tx.clone(),
-            client_count: Arc::clone(&bridge.client_count),
-        };
-        let router = build_router(ctx);
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
+        bridge
+            .start(WebRemoteConfig {
+                addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+                allow_unauthenticated: false,
+            })
+            .unwrap();
+        let addr = bridge.running_config().unwrap().addr;
+        let origin = format!("http://{addr}");
+        let (code, _) = bridge.issue_pairing_code().unwrap();
 
         async fn http_request(
-            port: u16,
+            addr: SocketAddrV4,
             method: &str,
             path: &str,
+            headers: &[(&str, &str)],
             body: Option<&str>,
-        ) -> (u16, String) {
+        ) -> (u16, String, String) {
             use tokio::io::AsyncReadExt;
             use tokio::io::AsyncWriteExt;
-            let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
-                .await
-                .unwrap();
-            let req = match body {
-                Some(body) => format!(
-                    "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let mut req =
+                format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
+            for (name, value) in headers {
+                req.push_str(&format!("{name}: {value}\r\n"));
+            }
+            if let Some(body) = body {
+                req.push_str(&format!(
+                    "Content-Type: application/json\r\nContent-Length: {}\r\n",
                     body.len()
-                ),
-                None => format!(
-                    "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
-                ),
-            };
+                ));
+            }
+            req.push_str("\r\n");
+            req.push_str(body.unwrap_or_default());
             stream.write_all(req.as_bytes()).await.unwrap();
             let mut resp = String::new();
             stream.read_to_string(&mut resp).await.unwrap();
@@ -2837,42 +3141,105 @@ index 1111111..2222222 100644
                 .nth(1)
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0);
-            (status, body.to_string())
+            (status, head.to_string(), body.to_string())
         }
 
-        let (status, body) = http_request(port, "GET", "/health", None).await;
+        let (status, _, body) = http_request(addr, "GET", "/health", &[], None).await;
         assert_eq!(status, 200);
         let health: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(health["mode"], "live");
-        assert_eq!(health["port"], port);
+        assert_eq!(health["port"], addr.port());
 
-        let (status, body) = http_request(port, "GET", "/api/snapshot", None).await;
+        for path in [
+            "/api/auth",
+            "/api/snapshot",
+            "/api/plans",
+            "/api/files",
+            "/api/diff",
+        ] {
+            assert_eq!(http_request(addr, "GET", path, &[], None).await.0, 401);
+        }
+        let ws_url = format!("ws://{addr}/ws");
+        let unpaired = tokio_tungstenite::connect_async(&ws_url).await.unwrap_err();
+        assert!(
+            matches!(unpaired, tokio_tungstenite::tungstenite::Error::Http(response) if response.status() == 401)
+        );
+
+        let body = json!({"code": code}).to_string();
+        let foreign_origin = [("Origin", "http://example.invalid")];
+        assert_eq!(
+            http_request(addr, "POST", "/api/pair", &foreign_origin, Some(&body))
+                .await
+                .0,
+            403
+        );
+        let own_origin = [("Origin", origin.as_str())];
+        let (status, headers, _) =
+            http_request(addr, "POST", "/api/pair", &own_origin, Some(&body)).await;
+        assert_eq!(status, 204);
+        let cookie = headers
+            .lines()
+            .find_map(|line| line.strip_prefix("set-cookie: "))
+            .unwrap();
+        assert!(cookie.contains("; HttpOnly; SameSite=Strict"));
+        let cookie = cookie.split(';').next().unwrap();
+        let paired = [("Cookie", cookie)];
+        assert_eq!(
+            http_request(addr, "GET", "/api/auth", &paired, None)
+                .await
+                .0,
+            204
+        );
+        assert_eq!(
+            http_request(addr, "POST", "/api/pair", &own_origin, Some(&body))
+                .await
+                .0,
+            410
+        );
+
+        let (status, _, body) = http_request(addr, "GET", "/api/snapshot", &paired, None).await;
         assert_eq!(status, 200);
         let snap: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(snap["model"], "gpt-6.3-astra");
         assert_eq!(snap["effort"], "persistent");
-        assert_eq!(snap["rateLimits"][0]["label"], "5-hour window");
+        assert_eq!(snap["rateLimits"][0]["label"], "5-hour limit");
         assert_eq!(snap["rateLimits"][0]["usedPct"], 22);
         assert_eq!(snap["rateLimits"][0]["resetsAt"], "3h 12m");
+        assert_eq!(snap["rateLimits"][0]["resetsAtUnix"], 1_800_000_000);
 
-        let (status, body) = http_request(port, "GET", "/api/plans", None).await;
+        let (status, _, body) = http_request(addr, "GET", "/api/plans", &paired, None).await;
         assert_eq!(status, 200);
         let plans: Value = serde_json::from_str(&body).unwrap();
         assert!(!plans["plans"].as_array().unwrap().is_empty());
 
-        let (bad_status, _) = http_request(
-            port,
+        let (bad_status, _, _) = http_request(
+            addr,
             "POST",
             "/api/plan-file",
+            &[("Origin", &origin), ("Cookie", cookie)],
             Some(r#"{"path":"../escape.md","markdown":"nope"}"#),
         )
         .await;
         assert_eq!(bad_status, 400);
 
-        let (mut ws_stream, _) =
-            tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws"))
-                .await
-                .unwrap();
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let mut request = ws_url.into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert(header::COOKIE, cookie.parse().unwrap());
+        request
+            .headers_mut()
+            .insert(header::ORIGIN, "http://example.invalid".parse().unwrap());
+        let wrong_origin = tokio_tungstenite::connect_async(request.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(wrong_origin, tokio_tungstenite::tungstenite::Error::Http(response) if response.status() == 403)
+        );
+        request
+            .headers_mut()
+            .insert(header::ORIGIN, origin.parse().unwrap());
+        let (mut ws_stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
         let first = ws_stream.next().await.unwrap().unwrap();
         let first_json: Value = serde_json::from_str(first.to_text().unwrap()).unwrap();
         assert_eq!(first_json["type"], "snapshot");
@@ -2895,6 +3262,32 @@ index 1111111..2222222 100644
             AppEvent::WebRemoteClientAction(WebClientAction::SendMessage { text, .. }) if text == "hello"
         ));
 
-        server.abort();
+        assert_eq!(bridge.stop(), Some(addr.port()));
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(2), ws_stream.next())
+            .await
+            .unwrap();
+        assert!(matches!(
+            frame,
+            None | Some(Err(_)) | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)))
+        ));
+
+        bridge
+            .start(WebRemoteConfig {
+                addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+                allow_unauthenticated: true,
+            })
+            .unwrap();
+        let addr = bridge.running_config().unwrap().addr;
+        assert!(bridge.issue_pairing_code().is_none());
+        assert_eq!(
+            http_request(addr, "GET", "/api/auth", &[], None).await.0,
+            204
+        );
+        assert_eq!(
+            http_request(addr, "GET", "/api/snapshot", &[], None)
+                .await
+                .0,
+            200
+        );
     }
 }

@@ -1,0 +1,442 @@
+name: nightly-release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      PYTHONUTF8: "1"
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Intel (x86_64)
+            runner: macos-15
+            target: x86_64-apple-darwin
+            archive_ext: tar.gz
+          - label: macOS Apple Silicon (aarch64)
+            runner: macos-15
+            target: aarch64-apple-darwin
+            archive_ext: tar.gz
+          - label: Windows amd64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive_ext: zip
+          - label: Linux amd64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            archive_ext: tar.gz
+
+    steps:
+      - name: Enable Git long paths (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
+
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Restore deterministic git file mtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          if python3 --version >/dev/null 2>&1; then
+            PYTHON=python3
+          else
+            PYTHON=python
+          fi
+          "$PYTHON" .github/scripts/restore_git_mtimes.py
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Compute rustc version hash
+        id: rustc_info
+        shell: bash
+        run: |
+          set -euo pipefail
+          if python3 --version >/dev/null 2>&1; then
+            PYTHON=python3
+          else
+            PYTHON=python
+          fi
+          hash="$("$PYTHON" - <<'PY'
+          import hashlib
+          from pathlib import Path
+          import subprocess
+
+          h = hashlib.sha256()
+          h.update(subprocess.check_output(["rustc", "-vV"]))
+          h.update(Path("codex-rs/rust-toolchain.toml").read_bytes())
+          print(h.hexdigest())
+          PY
+          )"
+          echo "hash=${hash}" >> "$GITHUB_OUTPUT"
+
+      - name: Use hermetic Cargo home (Linux musl)
+        if: contains(matrix.target, 'linux-musl')
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo_home="${GITHUB_WORKSPACE}/.cargo-home"
+          mkdir -p "${cargo_home}/bin"
+          echo "CARGO_HOME=${cargo_home}" >> "$GITHUB_ENV"
+          echo "${cargo_home}/bin" >> "$GITHUB_PATH"
+          : > "${cargo_home}/config.toml"
+
+      - name: Restore Cargo home cache
+        id: cargo_home_cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/registry/src/
+            ~/.cargo/git/db/
+            ~/.cargo/git/checkouts/
+            ${{ github.workspace }}/.cargo-home/registry/index/
+            ${{ github.workspace }}/.cargo-home/registry/cache/
+            ${{ github.workspace }}/.cargo-home/registry/src/
+            ${{ github.workspace }}/.cargo-home/git/db/
+            ${{ github.workspace }}/.cargo-home/git/checkouts/
+          key: nightly-cargo-home-v1-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('codex-rs/Cargo.lock') }}
+          restore-keys: |
+            nightly-cargo-home-v1-${{ runner.os }}-${{ matrix.target }}-
+
+      - name: Restore Cargo target cache
+        id: target_cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: codex-rs/target
+          key: nightly-target-v1-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-${{ hashFiles('codex-rs/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            nightly-target-v1-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-${{ hashFiles('codex-rs/Cargo.lock') }}-
+            nightly-target-v1-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-
+
+      - name: Prepare APT cache directories (Linux musl)
+        if: contains(matrix.target, 'linux-musl')
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /var/cache/apt/archives /var/lib/apt/lists
+          sudo chown -R "$USER:$USER" /var/cache/apt /var/lib/apt/lists
+
+      - name: Restore APT cache (Linux musl)
+        if: contains(matrix.target, 'linux-musl')
+        id: apt_cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: /var/cache/apt
+          key: nightly-apt-v1-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('.github/scripts/install-musl-build-tools.sh') }}
+
+      - name: Restore musl tools cache (Linux musl)
+        if: contains(matrix.target, 'linux-musl')
+        id: musl_tools_cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ${{ runner.temp }}/codex-musl-tools-${{ matrix.target }}
+          key: nightly-musl-tools-v1-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('.github/scripts/install-musl-build-tools.sh', '.github/scripts/install-musl-openssl.sh') }}
+
+      - name: Install Zig (Linux musl)
+        if: contains(matrix.target, 'linux-musl')
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.14.0
+          use-cache: true
+
+      - name: Install musl build tools (Linux musl)
+        if: contains(matrix.target, 'linux-musl')
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          TARGET: ${{ matrix.target }}
+          CODEX_MUSL_RELEASE_LINK_FLAGS: "1"
+          APT_UPDATE_ARGS: -o Acquire::Retries=3
+          APT_INSTALL_ARGS: --no-install-recommends
+        run: bash "${GITHUB_WORKSPACE}/.github/scripts/install-musl-build-tools.sh"
+
+      - name: Prune musl tools source trees before caching (Linux musl)
+        if: contains(matrix.target, 'linux-musl') && steps.musl_tools_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool_root="${RUNNER_TEMP}/codex-musl-tools-${{ matrix.target }}"
+          rm -rf \
+            "${tool_root}"/openssl-*/openssl-* \
+            "${tool_root}"/openssl-*/*.tar.gz \
+            "${tool_root}"/libcap-*/src \
+            "${tool_root}"/libcap-*/*.tar.xz
+
+      - name: Save musl tools cache (Linux musl)
+        if: contains(matrix.target, 'linux-musl') && steps.musl_tools_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ${{ runner.temp }}/codex-musl-tools-${{ matrix.target }}
+          key: nightly-musl-tools-v1-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('.github/scripts/install-musl-build-tools.sh', '.github/scripts/install-musl-openssl.sh') }}
+
+      - name: Save APT cache (Linux musl)
+        if: contains(matrix.target, 'linux-musl') && steps.apt_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: /var/cache/apt
+          key: nightly-apt-v1-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('.github/scripts/install-musl-build-tools.sh') }}
+
+      - name: Disable aws-lc jitter entropy (Linux musl)
+        if: contains(matrix.target, 'linux-musl')
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "AWS_LC_SYS_NO_JITTER_ENTROPY=1" >> "$GITHUB_ENV"
+          echo "AWS_LC_SYS_NO_JITTER_ENTROPY_x86_64_unknown_linux_musl=1" >> "$GITHUB_ENV"
+
+      - name: Configure MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/setup-msvc-env
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Stage rusty_v8 metadata override
+        shell: bash
+        run: |
+          set -euo pipefail
+          if python3 --version >/dev/null 2>&1; then
+            PYTHON=python3
+          else
+            PYTHON=python
+          fi
+          "$PYTHON" "${GITHUB_WORKSPACE}/.github/scripts/prebuilt_v8_source.py" --metadata-only
+
+      - name: Build codey binary
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${{ matrix.target }}"
+          if [[ "$target" == "x86_64-pc-windows-msvc" ]]; then
+            export LIBSQLITE3_FLAGS=SQLITE_DISABLE_INTRINSIC
+          fi
+          export STABLE_GIT_COMMIT="${{ github.sha }}"
+          cargo build \
+            --config "${RUNNER_TEMP}/v8-metadata.toml" \
+            --locked \
+            --release \
+            --target "$target" \
+            --package codex-cli \
+            --bin codey
+
+      - name: Verify and package binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${{ matrix.target }}"
+          bin_path="codex-rs/target/${target}/release/codey"
+          if [[ ! -f "$bin_path" ]]; then
+            echo "Built binary not found at ${bin_path}" >&2
+            exit 1
+          fi
+
+          chmod 0755 "$bin_path"
+          file_info="$(file "$bin_path")"
+          echo "$file_info"
+          case "$target" in
+            x86_64-apple-darwin)
+              echo "$file_info" | grep -q "x86_64"
+              ;;
+            aarch64-apple-darwin)
+              echo "$file_info" | grep -q "arm64"
+              "$bin_path" --version
+              ;;
+            x86_64-unknown-linux-musl)
+              echo "$file_info" | grep -q "x86-64"
+              "$bin_path" --version
+              ;;
+            *)
+              echo "Unexpected target: ${target}" >&2
+              exit 1
+              ;;
+          esac
+
+          mkdir -p dist
+          tar -C "codex-rs/target/${target}/release" -czf "dist/codey-${target}.tar.gz" codey
+
+      - name: Verify and package binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $target = "${{ matrix.target }}"
+          $binPath = "codex-rs\target\$target\release\codey.exe"
+          if (-not (Test-Path $binPath)) {
+            throw "Built binary not found at $binPath"
+          }
+
+          & $binPath --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "codey.exe --version failed with exit code $LASTEXITCODE"
+          }
+
+          New-Item -ItemType Directory -Path "dist" -Force | Out-Null
+          Compress-Archive -Path $binPath -DestinationPath "dist\codey-$target.zip" -Force
+
+      - name: Prune non-reusable target artifacts
+        if: always() && !cancelled() && steps.target_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${{ matrix.target }}"
+          release_dir="codex-rs/target/${target}/release"
+          rm -rf \
+            codex-rs/target/cargo-timings \
+            "${release_dir}/codey" \
+            "${release_dir}/codey.exe" \
+            "${release_dir}/codey.d" \
+            "${release_dir}/codey.pdb" \
+            "${release_dir}/codey.dSYM" \
+            "${release_dir}/incremental" \
+            "${release_dir}/examples" \
+            "${release_dir}/deps"/codey-*
+
+      - name: Save Cargo home cache
+        if: always() && !cancelled() && steps.cargo_home_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/registry/src/
+            ~/.cargo/git/db/
+            ~/.cargo/git/checkouts/
+            ${{ github.workspace }}/.cargo-home/registry/index/
+            ${{ github.workspace }}/.cargo-home/registry/cache/
+            ${{ github.workspace }}/.cargo-home/registry/src/
+            ${{ github.workspace }}/.cargo-home/git/db/
+            ${{ github.workspace }}/.cargo-home/git/checkouts/
+          key: nightly-cargo-home-v1-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('codex-rs/Cargo.lock') }}
+
+      - name: Save Cargo target cache
+        if: always() && !cancelled() && steps.target_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: codex-rs/target
+          key: nightly-target-v1-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-${{ hashFiles('codex-rs/Cargo.lock') }}-${{ github.sha }}
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: codey-${{ matrix.target }}
+          path: dist/codey-${{ matrix.target }}.${{ matrix.archive_ext }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish nightly release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built release archives
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: codey-*
+          path: dist
+          merge-multiple: true
+
+      - name: Verify archives and generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(
+            codey-x86_64-apple-darwin.tar.gz
+            codey-aarch64-apple-darwin.tar.gz
+            codey-x86_64-pc-windows-msvc.zip
+            codey-x86_64-unknown-linux-musl.tar.gz
+          )
+          for file in "${required[@]}"; do
+            if [[ ! -f "dist/${file}" ]]; then
+              echo "Missing release archive: dist/${file}" >&2
+              exit 1
+            fi
+          done
+
+          (cd dist && sha256sum "${required[@]}" > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Create or update nightly tag and release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="nightly"
+          repo_api="repos/${GITHUB_REPOSITORY}"
+
+          if gh api --silent "${repo_api}/git/refs/tags/${tag}" 2>/dev/null; then
+            gh api --method PATCH "${repo_api}/git/refs/tags/${tag}" \
+              -f sha="${GITHUB_SHA}" \
+              -F force=true
+          else
+            gh api --method POST "${repo_api}/git/refs" \
+              -f ref="refs/tags/${tag}" \
+              -f sha="${GITHUB_SHA}"
+          fi
+
+          timestamp="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          notes="$(cat <<EOF
+          Automated nightly build for \`${GITHUB_REF_NAME}\` at commit \`${GITHUB_SHA}\`.
+
+          - Built at: ${timestamp}
+          - Assets:
+            - \`codey-x86_64-apple-darwin.tar.gz\` (macOS Intel x86_64)
+            - \`codey-aarch64-apple-darwin.tar.gz\` (macOS Apple Silicon aarch64)
+            - \`codey-x86_64-pc-windows-msvc.zip\` (Windows amd64)
+            - \`codey-x86_64-unknown-linux-musl.tar.gz\` (Linux amd64, static musl)
+            - \`SHA256SUMS.txt\`
+          EOF
+          )"
+
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${tag}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${tag}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${tag}" \
+              --prerelease \
+              --draft=false \
+              --notes "${notes}"
+          else
+            gh release create "${tag}" dist/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${tag}" \
+              --prerelease \
+              --notes "${notes}"
+          fi

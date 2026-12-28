@@ -30,6 +30,8 @@ use crate::thread_sample::SampleThread;
 use crate::thread_sample::generate_sample;
 use crate::turn_metadata::TurnCache;
 use codex_app_server_protocol::SelectedCapabilityRoot;
+use codex_app_server_protocol::ThreadContextUsageParams;
+use codex_app_server_protocol::ThreadContextUsageResponse;
 use codex_app_server_protocol::ThreadHistoryMode as ApiThreadHistoryMode;
 use codex_app_server_protocol::ThreadImageReadParams;
 use codex_app_server_protocol::ThreadItem;
@@ -1065,6 +1067,22 @@ impl ThreadRequestProcessor {
             .await;
         }
         Ok(Some(response.into()))
+    }
+
+    pub(crate) async fn thread_context_usage(
+        &self,
+        params: ThreadContextUsageParams,
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let (_, thread) = self.load_thread(&params.thread_id).await?;
+        let estimate = thread.context_usage().await;
+        Ok(Some(
+            ThreadContextUsageResponse {
+                context_window: estimate.context_window,
+                estimated_tokens_by_source: estimate.estimated_tokens_by_source,
+                tool_schemas_known: estimate.tool_schemas_known,
+            }
+            .into(),
+        ))
     }
 
     pub(crate) async fn thread_turns_list(

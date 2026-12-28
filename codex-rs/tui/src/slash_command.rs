@@ -58,6 +58,7 @@ pub enum SlashCommand {
     Mention,
     Status,
     Meter,
+    Context,
     Daemon,
     #[strum(to_string = "rc", serialize = "remote")]
     Rc,
@@ -132,10 +133,11 @@ impl SlashCommand {
             SlashCommand::Hooks => "view and manage lifecycle hooks",
             SlashCommand::Daemon => "Manage the local background server",
             SlashCommand::Rc => "manage remote control for the local background server",
-            SlashCommand::Web => "open web remote control on 0.0.0.0 (/web [port|status|stop])",
+            SlashCommand::Web => "open the web remote or issue a pairing code",
             SlashCommand::Warnings => "view retained warnings and diagnostic details",
             SlashCommand::Status => "show current session configuration and token usage",
             SlashCommand::Meter => "show live token, context, and usage limits",
+            SlashCommand::Context => "show what is using the context window",
             SlashCommand::Cd => "change the current working directory",
             SlashCommand::Pwd => "show the current working directory",
             SlashCommand::Usage if crate::analytics::member_usage_hidden() => {
@@ -236,6 +238,7 @@ impl SlashCommand {
                 | SlashCommand::Mention
                 | SlashCommand::Status
                 | SlashCommand::Meter
+                | SlashCommand::Context
                 | SlashCommand::Daemon
                 | SlashCommand::Rc
                 | SlashCommand::Warnings
@@ -266,7 +269,13 @@ impl SlashCommand {
     pub(crate) fn available_when_disconnected(self) -> bool {
         matches!(
             self,
-            Self::Warnings | Self::Config | Self::Rc | Self::Feedback | Self::Quit | Self::Exit
+            Self::Warnings
+                | Self::Config
+                | Self::Rc
+                | Self::Web
+                | Self::Feedback
+                | Self::Quit
+                | Self::Exit
         )
     }
 
@@ -284,6 +293,7 @@ impl SlashCommand {
                 | SlashCommand::Exit
                 | SlashCommand::Status
                 | SlashCommand::Meter
+                | SlashCommand::Context
                 | SlashCommand::Rc
                 | SlashCommand::Web
                 | SlashCommand::Warnings
@@ -339,6 +349,7 @@ impl SlashCommand {
             | SlashCommand::Hooks
             | SlashCommand::Status
             | SlashCommand::Meter
+            | SlashCommand::Context
             | SlashCommand::Daemon
             | SlashCommand::Rc
             | SlashCommand::Web

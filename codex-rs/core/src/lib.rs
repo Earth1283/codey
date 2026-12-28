@@ -75,6 +75,7 @@ pub use guardian::GuardianInferenceContext;
 pub use guardian::ScoreAuthorization as GuardianScoreAuthorization;
 pub use guardian::guardian_policy_model;
 pub use session::ThreadSettingsPersistence;
+pub use session::context_window::ContextUsageEstimate;
 pub use session::cyber_fallback::cyber_fallback_enabled;
 pub use session::cyber_fallback::cyber_fallback_supported_provider;
 pub use session::prompts::ReplyTo;

@@ -90,6 +90,8 @@ pub(crate) struct SessionState {
     /// Persisted origin of the session base instructions, when known.
     pub(crate) base_instructions_provenance: Option<BaseInstructionsProvenance>,
     pub(crate) history: ContextManager,
+    /// Top-level schemas from the most recent model request. Other schemas live in history.
+    pub(crate) context_usage_tools: Option<Arc<[codex_tools::ToolSpec]>>,
     pub(crate) pending_reports: Arc<crate::turn_metadata::PendingReports>,
     /// Durable injected mail awaiting an ordinary mailbox wake; never re-enqueued as input.
     pub(crate) pending_recorded_mail_sequence: u64,
@@ -155,6 +157,7 @@ impl SessionState {
             service_tier_acceptance: None,
             base_instructions_provenance: None,
             history,
+            context_usage_tools: None,
             pending_audio_duration_ids: BTreeSet::new(),
             pending_recorded_mail_sequence: 0,
             pending_reports: Default::default(),

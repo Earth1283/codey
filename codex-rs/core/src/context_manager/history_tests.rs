@@ -2105,6 +2105,40 @@ fn estimate_token_count_counts_recorded_base_instructions_once() {
 }
 
 #[test]
+fn context_usage_counts_retained_sources_and_does_not_duplicate_base_instructions() {
+    use crate::context::ContextualUserFragment;
+
+    let base = BaseInstructions {
+        text: "abcd".repeat(10),
+        provenance: None,
+    };
+    let base_item =
+        ContextualUserFragment::into(crate::context::BaseInstructionsFragment(base.text.clone()));
+    let schema = serde_json::json!({"name": "mcp__calendar", "type": "namespace"});
+    let history = create_history_with_items(vec![
+        base_item,
+        user_msg("abcd"),
+        assistant_msg("abcdefgh"),
+        ResponseItem::AdditionalTools {
+            id: None,
+            role: "developer".to_string(),
+            tools: vec![schema.clone()].into(),
+        },
+    ]);
+    assert_eq!(
+        history.context_usage_by_source(&base, &[]),
+        std::collections::BTreeMap::from([
+            ("instructions".to_string(), 10),
+            ("conversation".to_string(), 3),
+            (
+                "mcpSchemas".to_string(),
+                approx_token_count_for_text(&schema.to_string())
+            ),
+        ]),
+    );
+}
+
+#[test]
 fn remove_first_item_removes_matching_output_for_function_call() {
     let items = vec![
         ResponseItem::FunctionCall {

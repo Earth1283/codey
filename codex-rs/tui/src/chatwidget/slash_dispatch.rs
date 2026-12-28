@@ -675,13 +675,14 @@ impl ChatWidget {
                 crate::app::remote_control::Action::Menu,
             )),
             SlashCommand::Web => self.app_event_tx.send(AppEvent::WebRemote(
-                crate::web_remote::WebRemoteCommand::Start {
-                    port: crate::web_remote::DEFAULT_WEB_PORT,
-                },
+                crate::web_remote::WebRemoteCommand::default(),
             )),
             SlashCommand::Warnings => self.app_event_tx.send(AppEvent::OpenWarnings),
             SlashCommand::Status => self.open_status_display(super::status_view::Mode::Status),
             SlashCommand::Meter => self.open_status_display(super::status_view::Mode::Meter),
+            SlashCommand::Context => self
+                .app_event_tx
+                .send(AppEvent::ReadContextUsage { from_web: false }),
             SlashCommand::Cd => {
                 self.dispatch_command_with_args(SlashCommand::Cd, "~".to_string(), Vec::new());
             }
@@ -1503,6 +1504,7 @@ impl ChatWidget {
             SlashCommand::Ide
             | SlashCommand::Status
             | SlashCommand::Meter
+            | SlashCommand::Context
             | SlashCommand::Daemon
             | SlashCommand::Rc
             | SlashCommand::Web

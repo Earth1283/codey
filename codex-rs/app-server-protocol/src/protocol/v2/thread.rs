@@ -1909,6 +1909,25 @@ pub struct ThreadReadResponse {
     pub read_state: Option<ThreadReadState>,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "v2/")]
+pub struct ThreadContextUsageParams {
+    /// The thread must already be started or resumed.
+    pub thread_id: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "v2/")]
+pub struct ThreadContextUsageResponse {
+    pub context_window: Option<i64>,
+    /// Approximate model-visible token counts for the retained context.
+    pub estimated_tokens_by_source: std::collections::BTreeMap<String, i64>,
+    /// False when no top-level tool catalog has been observed since loading the thread.
+    pub tool_schemas_known: bool,
+}
+
 /// Calling `thread/guardianReview` subscribes the connection to the thread.
 /// The subscription remains after the review completes, keeping the thread loaded
 /// until the client calls `thread/unsubscribe` or disconnects.

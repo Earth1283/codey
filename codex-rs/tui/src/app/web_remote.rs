@@ -96,9 +96,9 @@ impl App {
                             is_secondary,
                         );
                         let label = match short.as_str() {
-                            "5h" => "5-hour window".to_string(),
+                            "5h" => "5-hour limit".to_string(),
                             "daily" => "Daily limit".to_string(),
-                            "weekly" => "Weekly allowance".to_string(),
+                            "weekly" => "Weekly limit".to_string(),
                             "monthly" => "Monthly limit".to_string(),
                             "annual" => "Annual limit".to_string(),
                             other => other.to_string(),
@@ -107,6 +107,7 @@ impl App {
                             label,
                             used_pct: w.used_percent.clamp(0.0, 100.0).round() as i64,
                             resets_at: w.resets_at.clone(),
+                            resets_at_unix: w.resets_at_unix,
                         });
                     }
                 }
@@ -294,19 +295,43 @@ impl App {
 
     pub(super) fn handle_web_remote_command(&mut self, cmd: WebRemoteCommand) {
         match cmd {
-            WebRemoteCommand::Start { port } => {
-                if self.web_remote.running_port() == Some(port) {
+            WebRemoteCommand::Start(config) => {
+                let addr = config.addr;
+                if self.web_remote.running_config() != Some(config) {
+                    if let Err(error) = self.web_remote.start(config) {
+                        let change_binding = self.web_remote.running_port() == Some(addr.port());
+                        self.chat_widget.add_error_message(format!(
+                            "Could not start web remote control on {addr}: {error}{}",
+                            if change_binding {
+                                ". Run /web stop before changing this listener."
+                            } else {
+                                ""
+                            },
+                        ));
+                        return;
+                    }
                     self.sync_web_remote_metadata();
-                    self.chat_widget.add_info_message(
-                        format!("Web remote control is already running on http://0.0.0.0:{port}"),
-                        Some(
-                            "Run /web stop to close it or /web <port> to switch ports.".to_string(),
-                        ),
-                    );
-                    return;
+                    self.app_event_tx.send(AppEvent::WebRemoteStarted);
                 }
-                self.sync_web_remote_metadata();
-                self.web_remote.spawn_start(port);
+                let url = if addr.ip().is_unspecified() {
+                    format!(
+                        "Network access enabled on {addr}. Open port {} on this host in your browser.",
+                        addr.port()
+                    )
+                } else {
+                    format!("Open http://{addr} in your browser.")
+                };
+                if config.allow_unauthenticated {
+                    self.chat_widget.add_info_message(
+                        format!("Unauthenticated web remote control listening on {addr}."),
+                        Some(url),
+                    );
+                } else {
+                    self.show_web_pairing_code(url);
+                }
+            }
+            WebRemoteCommand::Pair => {
+                self.show_web_pairing_code("Enter this code in the browser.".to_string());
             }
             WebRemoteCommand::Stop => {
                 if let Some(port) = self.web_remote.stop() {
@@ -322,14 +347,24 @@ impl App {
                 }
             }
             WebRemoteCommand::Status => {
-                if let Some(port) = self.web_remote.running_port() {
+                if let Some(config) = self.web_remote.running_config() {
+                    let addr = config.addr;
                     let clients = self.web_remote.client_count();
                     let label = if clients == 1 { "client" } else { "clients" };
+                    let mode = if config.allow_unauthenticated {
+                        "unauthenticated"
+                    } else {
+                        "pairing required"
+                    };
                     self.chat_widget.add_info_message(
                         format!(
-                            "Web remote control running on http://0.0.0.0:{port} ({clients} {label} connected)."
+                            "Web remote control listening on {addr} ({mode}, {clients} {label} connected)."
                         ),
-                        Some("Run /web stop to close it.".to_string()),
+                        Some(if config.allow_unauthenticated {
+                            "Run /web stop to close it.".to_string()
+                        } else {
+                            "Run /web pair for a fresh code or /web stop to close it.".to_string()
+                        }),
                     );
                 } else {
                     self.chat_widget.add_info_message(
@@ -341,16 +376,66 @@ impl App {
         }
     }
 
+    fn show_web_pairing_code(&mut self, hint: String) {
+        if let Some((code, seconds)) = self.web_remote.issue_pairing_code() {
+            self.chat_widget.add_info_message(
+                format!("Web pairing code {code} (single use, expires in {seconds}s)."),
+                Some(format!("{hint} Run /web pair for a fresh code.")),
+            );
+        } else if self.web_remote.running_config().is_some() {
+            self.chat_widget
+                .add_error_message("Pairing is disabled for this listener.".to_string());
+        } else {
+            self.chat_widget
+                .add_error_message("Run /web to start web remote control first.".to_string());
+        }
+    }
+
     pub(super) fn handle_web_remote_action(&mut self, action: WebClientAction) {
         match action {
-            WebClientAction::SendMessage { text, attachments } => {
+            WebClientAction::SendMessage {
+                text,
+                upload_ids,
+                upload_request,
+            } => {
+                if !upload_ids.is_empty() {
+                    let error = match self.web_remote.prepare_uploaded_message(
+                        text,
+                        &upload_ids,
+                        self.chat_widget.supports_web_images(),
+                        !self.app_server_target.uses_remote_workspace(),
+                    ) {
+                        Ok((message, attachments)) => {
+                            let display = message.text.clone();
+                            if self.chat_widget.submit_web_attachments(message) {
+                                self.web_remote.record_user_message(display, attachments);
+                                None
+                            } else {
+                                Some("Codey could not submit the attachments.")
+                            }
+                        }
+                        Err(message) => Some(message),
+                    };
+                    self.web_remote
+                        .publish_upload_result(upload_request.as_deref(), error);
+                    self.sync_web_remote_metadata();
+                    return;
+                }
                 let trimmed = text.trim();
-                if trimmed.is_empty() && attachments.is_empty() {
+                if trimmed.is_empty() {
+                    return;
+                }
+                if trimmed.split_whitespace().next() == Some("/web") {
+                    return;
+                }
+                if trimmed == "/context" {
+                    self.app_event_tx
+                        .send(AppEvent::ReadContextUsage { from_web: true });
                     return;
                 }
                 if !trimmed.starts_with('/') {
                     self.web_remote
-                        .record_user_message(text.clone(), attachments);
+                        .record_user_message(text.clone(), Vec::new());
                 }
                 self.chat_widget.submit_remote_input(text);
                 self.sync_web_remote_metadata();

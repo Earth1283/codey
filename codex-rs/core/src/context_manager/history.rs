@@ -11,6 +11,8 @@
 //! sources recovered from legacy Guardian checkpoints before their raw history is dropped.
 //! Prompt projections replace unavailable file images and tool audio without changing retained history.
 
+#[path = "history_context_usage.rs"]
+mod context_usage;
 #[path = "history_rejected_audio.rs"]
 pub(crate) mod rejected_audio;
 #[path = "history_user_authorization.rs"]
@@ -1616,17 +1618,7 @@ fn estimate_response_item_model_visible_bytes(
     match item {
         ResponseItem::Message { content, .. } => content
             .iter()
-            .map(|part| match part {
-                ContentItem::InputText { text } | ContentItem::OutputText { text, .. } => {
-                    text_bytes(text)
-                }
-                ContentItem::InputImage { image, detail } => {
-                    estimate_image_reference_bytes(image, *detail, image_dimensions)
-                }
-                ContentItem::InputAudio { audio } => {
-                    estimate_audio_reference_bytes(audio, audio_durations)
-                }
-            })
+            .map(|part| estimate_message_part_bytes(part, audio_durations, image_dimensions))
             .fold(0i64, i64::saturating_add),
         ResponseItem::AgentMessage {
             author,
@@ -1727,6 +1719,20 @@ fn estimate_response_item_model_visible_bytes(
         ResponseItem::ConfigurationUpdate { .. }
         | ResponseItem::CompactionTrigger { .. }
         | ResponseItem::Other => 0,
+    }
+}
+
+fn estimate_message_part_bytes(
+    part: &ContentItem,
+    audio_durations: &FileAudioDurations,
+    image_dimensions: Option<&FileImageDimensions>,
+) -> i64 {
+    match part {
+        ContentItem::InputText { text } | ContentItem::OutputText { text, .. } => text_bytes(text),
+        ContentItem::InputImage { image, detail } => {
+            estimate_image_reference_bytes(image, *detail, image_dimensions)
+        }
+        ContentItem::InputAudio { audio } => estimate_audio_reference_bytes(audio, audio_durations),
     }
 }
 

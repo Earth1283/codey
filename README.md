@@ -16,7 +16,7 @@ Cargo installs the command to `~/.cargo/bin` by default. On macOS or Linux, run 
 
 Run `codey` to start an interactive session. Use `codey exec` to run a prompt non-interactively, or `codey resume` to reopen a saved session.
 
-In a session, use `/settings` to adjust preferences and `/meter` to see live token counts, context capacity, and provider-reported limits. See [slash commands](./docs/slash_commands.md) for controls.
+In a session, use `/settings` to adjust preferences, `/meter` to see live token counts and limits, or `/context` to see where the context is going. Use `/web` to pair a browser with the session. See [slash commands](./docs/slash_commands.md) for controls.
 
 CodeY supports ChatGPT sign-in and OpenAI API keys. Run `codey login --help` for authentication options. It uses the upstream `CODEX_HOME` setting and defaults to `~/.codex`, so existing settings and sessions are available.
 

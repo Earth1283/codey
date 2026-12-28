@@ -2274,6 +2274,20 @@ impl ChatWidget {
         self.submit_prompt(UserMessage::from(text), UserMessageSource::DirectEnter);
     }
 
+    pub(crate) fn supports_web_images(&self) -> bool {
+        self.current_model_supports_images()
+    }
+
+    pub(crate) fn submit_web_attachments(&mut self, message: UserMessage) -> bool {
+        self.submit_user_message_with_history_and_shell_escape_policy(
+            message,
+            UserMessageHistoryRecord::UserMessageText,
+            ShellEscapePolicy::Disallow,
+            UserMessageSource::DirectEnter,
+        )
+        .0
+    }
+
     pub(crate) fn restored_running_turn_id(&self) -> Option<&str> {
         self.last_turn_id()
             .filter(|_| self.turn_lifecycle.running_from_history)

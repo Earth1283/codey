@@ -152,6 +152,9 @@ impl App {
             match action {
                 WebClientAction::OpenSession { thread_id } => self.web_remote.finish_navigation(Some(*thread_id), Some("Codey is reconnecting.")),
                 WebClientAction::NewSession => self.web_remote.finish_navigation(/*thread_id*/ None, Some("Codey is reconnecting.")),
+                WebClientAction::SendMessage { upload_request: Some(request), .. } => {
+                    self.web_remote.publish_upload_result(Some(request), Some("Codey is reconnecting. Try sending again once it connects."));
+                }
                 _ => {}
             }
             return Ok(Dispatch::Done(AppRunControl::Continue));
@@ -176,6 +179,8 @@ impl App {
                     | AppEvent::CloudAccountLoginChecked { .. }
                     | AppEvent::CloudAccountSkillsLoaded { .. }
                     | AppEvent::ExitFromReconnect
+                    | AppEvent::WebRemote(_)
+                    | AppEvent::WebRemoteStarted
                     | AppEvent::OpenDaemonMenu
                     | AppEvent::OpenWarnings
                     | AppEvent::StatusLineSetup { .. }
@@ -394,10 +399,15 @@ impl App {
             AppEvent::WebRemote(cmd) => {
                 self.handle_web_remote_command(cmd);
             }
-            AppEvent::WebRemoteStartFailed { port, error } => {
-                self.chat_widget.add_error_message(format!(
-                    "Could not start web remote control on 0.0.0.0:{port}: {error}"
-                ));
+            AppEvent::ReadContextUsage { from_web } => {
+                self.read_context_usage(app_server, from_web);
+            }
+            AppEvent::ContextUsageLoaded { key, from_web, result } => {
+                if app_server.backend_id() == key.backend_id
+                    && self.current_displayed_thread_id() == Some(key.thread_id)
+                {
+                    self.show_context_usage(from_web, result);
+                }
             }
             AppEvent::WebRemoteClientAction(action)
                 if !matches!(&action, WebClientAction::ListSessions | WebClientAction::OpenSession { .. } | WebClientAction::NewSession) =>
@@ -2517,7 +2527,7 @@ impl App {
             | AppEvent::AgentPickerThreadsLoaded { .. }
             | AppEvent::SelectAgentThread(..)
             | AppEvent::StartSide { .. }
-            | AppEvent::WebRemoteStarted { .. }
+            | AppEvent::WebRemoteStarted
             | AppEvent::WebRemoteClientAction(..)
             | AppEvent::SideCreated { .. }
             | AppEvent::SideChatRemovalFinished { .. }

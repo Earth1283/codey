@@ -965,6 +965,12 @@ client_request_definitions! {
         serialization: thread_id(params.thread_id),
         response: v2::ThreadReadResponse,
     },
+    #[experimental("thread/contextUsage/read")]
+    ThreadContextUsage => "thread/contextUsage/read" {
+        params: v2::ThreadContextUsageParams,
+        serialization: None,
+        response: v2::ThreadContextUsageResponse,
+    },
     #[experimental("thread/readState/update")]
     ThreadReadStateUpdate => "thread/readState/update" {
         params: v2::ThreadReadStateUpdateParams,

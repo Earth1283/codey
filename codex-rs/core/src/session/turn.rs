@@ -2325,6 +2325,7 @@ async fn run_sampling_request(
             step_context.as_ref(),
             top_level_instructions.clone(),
         );
+        sess.state.lock().await.context_usage_tools = Some(Arc::clone(&prompt.tools));
         if guardian {
             crate::guardian::prepare_guardian_prompt(
                 &sess,

@@ -57,13 +57,10 @@ impl App {
             AppEvent::ContinueMisalignment(review) => {
                 self.continue_misalignment(app_server, review).await;
             }
-            AppEvent::WebRemoteStarted { port, running } => {
-                self.web_remote.attach_running(running);
-                self.sync_web_remote_session(/*force*/ true).await;
-                self.chat_widget.add_info_message(
-                    format!("Web remote control listening on http://0.0.0.0:{port}"),
-                    Some("Run /web stop to close it or /web <port> to switch ports.".to_string()),
-                );
+            AppEvent::WebRemoteStarted => {
+                if !self.reconnect.offline {
+                    self.sync_web_remote_session(/*force*/ true).await;
+                }
             }
             AppEvent::WebRemoteClientAction(WebClientAction::ListSessions) => {
                 self.list_web_remote_sessions(app_server).await;
@@ -1308,6 +1305,9 @@ impl App {
                 )) && !self.rate_limit_refresh_state.has_pending_recovery()
                 {
                     self.chat_widget.finish_rate_limit_recovery();
+                }
+                if accepted && self.web_remote.running_port().is_some() {
+                    self.sync_web_remote_metadata();
                 }
             },
             AppEvent::UpdateReasoningEffort(effort) => {

@@ -4,14 +4,50 @@ use crate::config::Config;
 use codex_features::Feature;
 use codex_protocol::ContextWindowId;
 use codex_protocol::config_types::AutoCompactTokenLimitScope;
+use codex_protocol::models::BaseInstructions;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::openai_models::ModelInfo;
+use std::collections::BTreeMap;
+
+#[derive(Debug)]
+pub struct ContextUsageEstimate {
+    pub context_window: Option<i64>,
+    pub estimated_tokens_by_source: BTreeMap<String, i64>,
+    pub tool_schemas_known: bool,
+}
 
 // A worker can stop between calling new_context and taking its next step.
 // Keep the request on that execution so the next turn cannot reset its own history.
 struct RequestedReset(ContextWindowId);
 
 impl Session {
+    pub(crate) async fn context_usage(&self) -> ContextUsageEstimate {
+        let (history, base, tools, context_window) = {
+            let state = self.state.lock().await;
+            (
+                state.clone_history(),
+                BaseInstructions {
+                    text: state.session_configuration.base_instructions.clone(),
+                    provenance: None,
+                },
+                state.context_usage_tools.clone(),
+                state
+                    .token_info()
+                    .and_then(|info| info.model_context_window)
+                    .or(state
+                        .session_configuration
+                        .original_config_do_not_use
+                        .model_context_window),
+            )
+        };
+        ContextUsageEstimate {
+            context_window,
+            estimated_tokens_by_source: history
+                .context_usage_by_source(&base, tools.as_deref().unwrap_or_default()),
+            tool_schemas_known: tools.is_some() || history.has_tool_declarations(),
+        }
+    }
+
     pub(crate) async fn request_new_context_window(&self, turn: &TurnContext) {
         let state = self.state.lock().await;
         let window = state.auto_compact_window_ids().window_id.clone();

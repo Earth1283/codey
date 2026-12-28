@@ -47,6 +47,7 @@
     --blue-fg: #245B8A;
     --blue-bg: #ECF3FA;
     --blue-dot: #3B7BB0;
+    --rate-secondary-fg: #276C76;
 
     --shimmer-base: #8E8D87;
     --shimmer-peak: #141413;
@@ -107,6 +108,7 @@
     --blue-fg: #95C6EE;
     --blue-bg: rgba(79, 146, 204, 0.16);
     --blue-dot: #629FD4;
+    --rate-secondary-fg: #84CCD4;
 
     --shimmer-base: #76756F;
     --shimmer-peak: #F0EFEA;
@@ -1376,8 +1378,40 @@
     gap: 12px;
     font-size: 13px;
     color: var(--text-tertiary);
-    margin: 0 0 28px;
+    margin: 0;
     animation: item-enter 340ms var(--ease-out) 45ms both;
+  }
+
+  .empty-rate-limits {
+    display: grid;
+    gap: 8px;
+    margin: 22px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--text-secondary);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .empty-rate-limits:empty {
+    display: none;
+  }
+
+  .empty-rate-percent {
+    color: var(--blue-fg);
+    font-size: 22px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
+
+  .empty-rate-limits li + li .empty-rate-percent {
+    color: var(--rate-secondary-fg);
+  }
+
+  .empty-rate-reset {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .suggestion-list {
@@ -3092,7 +3126,8 @@
     display: none;
   }
 
-  html[data-show-rate-limits="false"] .rate-section {
+  html[data-show-rate-limits="false"] .rate-section,
+  html[data-show-rate-limits="false"] .empty-rate-limits {
     display: none;
   }
 
@@ -4276,9 +4311,109 @@
   .composer-input[hidden] {
     display: none !important;
   }
+
+  .remote-dialog {
+    width: min(25rem, calc(100vw - 2rem));
+    padding: 1.5rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: var(--shadow-popover);
+  }
+
+  .remote-dialog::backdrop { background: var(--backdrop); }
+  .remote-dialog h1, .remote-dialog h2 { margin: 0 0 .5rem; font-size: 1.25rem; }
+  .remote-dialog p { margin: 0; color: var(--text-secondary); }
+  .remote-dialog form { display: grid; gap: .6rem; margin-top: 1.2rem; }
+  .remote-dialog input, .remote-dialog button {
+    min-height: 2.75rem;
+    border-radius: 7px;
+    padding: .5rem .75rem;
+    font: inherit;
+  }
+  .remote-dialog input {
+    color: var(--text);
+    background: var(--canvas);
+    border: 1px solid var(--border-strong);
+    font-family: var(--font-mono);
+  }
+  .remote-dialog button {
+    color: var(--btn-primary-fg);
+    background: var(--btn-primary-bg);
+    border: none;
+    cursor: pointer;
+  }
+  .remote-dialog button:disabled { opacity: .6; cursor: wait; }
+  .remote-dialog .pairing-later { background: transparent; color: var(--text-secondary); }
+  .remote-dialog .pairing-later:hover { background: var(--surface-hover); }
+  .remote-dialog #pairingError { color: var(--red-fg); }
+  #contextDialog { width: min(34rem, calc(100vw - 2rem)); }
+  #contextReport { overflow: auto; line-height: 1.6; font: .82rem/1.6 var(--font-mono); }
+
+  .host-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+    font: 10px var(--font-mono);
+    color: var(--text-secondary);
+  }
+  .host-stats[hidden] { display: none; }
+  .host-stat-label { display: flex; justify-content: space-between; gap: 4px; }
+  .host-stat-track {
+    display: block;
+    margin-top: 4px;
+    height: 2px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--border-strong);
+  }
+  .host-stat-fill {
+    display: block;
+    height: 100%;
+    background: var(--text-secondary);
+    transform: scaleX(var(--usage, 0));
+    transform-origin: left;
+    transition: transform 400ms var(--ease-out);
+  }
+  .drawer-actions { display: flex; align-items: center; gap: 6px; }
+  .accurate-diffs {
+    min-height: 28px;
+    border-radius: var(--radius-sm);
+    padding: 0 7px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+  .accurate-diffs:hover, .accurate-diffs[aria-pressed="true"] { background: var(--surface-hover); color: var(--text); }
+  .inline-diff { color: inherit; border-radius: 2px; }
+  .diff-line.add .inline-diff { background: color-mix(in srgb, var(--green-dot) 27%, transparent); }
+  .diff-line.del .inline-diff { background: color-mix(in srgb, var(--red-dot) 27%, transparent); }
+  .attachment-progress {
+    width: 38px;
+    height: 3px;
+    accent-color: var(--text-secondary);
+  }
+  .attachment-error { color: var(--red-fg); }
 </style>
 </head>
 <body>
+<dialog class="remote-dialog" id="pairingDialog" aria-labelledby="pairingTitle">
+  <h1 id="pairingTitle">Pair this browser</h1>
+  <p>Enter the 8-digit code from your Codey terminal. Run <code>/web pair</code> for a new code.</p>
+  <form id="pairingForm">
+    <label for="pairingCode">Pairing code</label>
+    <input id="pairingCode" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required autofocus />
+    <p id="pairingError" role="alert" hidden></p>
+    <button id="pairingSubmit" type="submit">Pair browser</button>
+    <button class="pairing-later" id="pairingLater" type="button">Keep drafting</button>
+  </form>
+</dialog>
+<dialog class="remote-dialog" id="contextDialog" aria-labelledby="contextTitle">
+  <h2 id="contextTitle">Context usage</h2>
+  <pre id="contextReport"></pre>
+  <form method="dialog"><button type="submit">Close</button></form>
+</dialog>
 <div class="app-shell" id="appShell">
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
@@ -4315,6 +4450,16 @@
           <span class="host-addr" id="sidebarHostAddr">0.0.0.0:9000</span>
         </div>
         <div class="host-cwd"></div>
+        <div class="host-stats" id="hostStats" aria-label="Codey host resource usage" hidden>
+          <div>
+            <span class="host-stat-label" title="CPU used on the Codey host">CPU <span id="hostCpu">—</span></span>
+            <span class="host-stat-track" aria-hidden="true"><span class="host-stat-fill" id="hostCpuFill"></span></span>
+          </div>
+          <div>
+            <span class="host-stat-label" title="Memory used, excluding reclaimable cache">RAM <span id="hostMemory">—</span></span>
+            <span class="host-stat-track" aria-hidden="true"><span class="host-stat-fill" id="hostMemoryFill"></span></span>
+          </div>
+        </div>
       </div>
       <button class="theme-toggle" id="themeToggleBtn" type="button" aria-label="Switch color theme">
         <span class="theme-icon-stack">
@@ -4430,14 +4575,14 @@
         <div class="reconnect-content">
           <div class="reconnect-left">
             <span class="status-dot approval"></span>
-            <span>Reconnecting to Codey…</span>
+            <span id="reconnectMessage">Reconnecting to Codey… You can keep drafting.</span>
           </div>
           <button class="reconnect-btn" id="reconnectNowBtn" type="button">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
               <polyline points="13.5,2.5 13.5,5.5 10.5,5.5" />
             </svg>
-            <span>Retry now</span>
+            <span id="reconnectButtonLabel">Retry now</span>
           </button>
         </div>
       </div>
@@ -4588,12 +4733,15 @@
           <span class="diff-del" style="margin-left:6px;">-12</span>
         </span>
       </div>
-      <button class="icon-btn" id="closeDrawerBtn" type="button" title="Close diff" aria-label="Close diff">
+      <div class="drawer-actions">
+        <button class="accurate-diffs" id="accurateDiffsBtn" type="button" aria-pressed="false" title="Use Myers diff for working changes and highlight edits within lines">Show accurate diffs</button>
+        <button class="icon-btn" id="closeDrawerBtn" type="button" title="Close diff" aria-label="Close diff">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <line x1="4" y1="4" x2="12" y2="12" />
           <line x1="12" y1="4" x2="4" y2="12" />
         </svg>
-      </button>
+        </button>
+      </div>
     </div>
     <div class="drawer-body" id="drawerBody"></div>
   </aside>
@@ -4639,14 +4787,24 @@
   let wsClient = null;
   let wsReconnectTimer = null;
   let wsBackoffMs = 500;
+  let wsAttempt = 0;
+  let hasConnected = false;
+  let pairingRequired = false;
+  let contextRequested = false;
   let fileSearchTimer = null;
   let liveFilesCache = null;
   let sessionReady = false;
   let navigation = null;
+  let diffRequest = 0;
+  let hostStatsPending = false;
+  let uploadSubmission = null;
+  const uploadRequestPrefix = Math.random().toString(36).slice(2);
   let serverClockOffset = 0;
   let followTranscript = true;
   let followFrame = 0;
   const TOOL_OUTPUT_LIMIT = 16 * 1024;
+  const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+  const MAX_ATTACHMENTS = 8;
 
   const SLASH_COMMANDS = [
     { name: '/goal', desc: 'Set or view long-running goal' },
@@ -4658,6 +4816,7 @@
     { name: '/compact', desc: 'Summarize context window' },
     { name: '/diff', desc: 'Open working diff' },
     { name: '/meter', desc: 'Show token counts and limits' },
+    { name: '/context', desc: 'Show what is using the context window' },
     { name: '/model', desc: 'Switch model or effort' },
     { name: '/permissions', desc: 'Change approval mode' },
     { name: '/new', desc: 'Start a new session' },
@@ -4728,6 +4887,7 @@
     showRateLimits: true,
     showTimings: true,
     expandThinking: false,
+    accurateDiffs: false,
     reducedMotion: false,
   };
 
@@ -5273,11 +5433,64 @@
     }).join('');
   }
 
+  function inlineDiff(removed, added) {
+    const before = [...removed];
+    const after = [...added];
+    if (!before.length || !after.length || before.length > 512 || after.length > 512 || before.length * after.length > 16384) return null;
+    const stride = after.length + 1;
+    const lcs = new Uint16Array((before.length + 1) * stride);
+    for (let i = before.length - 1; i >= 0; i--) {
+      for (let j = after.length - 1; j >= 0; j--) {
+        const p = i * stride + j;
+        lcs[p] = before[i] === after[j] ? 1 + lcs[p + stride + 1] : Math.max(lcs[p + stride], lcs[p + 1]);
+      }
+    }
+    if (lcs[0] < Math.max(before.length, after.length) / 3) return null;
+    const rendered = [[], []];
+    function add(side, character, changed) {
+      const last = rendered[side].at(-1);
+      if (last?.changed === changed) last.text += character;
+      else rendered[side].push({ text: character, changed });
+    }
+    for (let i = 0, j = 0; i < before.length || j < after.length;) {
+      if (i < before.length && j < after.length && before[i] === after[j]) {
+        add(0, before[i++], false);
+        add(1, after[j++], false);
+      } else if (i < before.length && (j === after.length || lcs[(i + 1) * stride + j] >= lcs[i * stride + j + 1])) {
+        add(0, before[i++], true);
+      } else {
+        add(1, after[j++], true);
+      }
+    }
+    return rendered.map((runs) => runs.map(({ text, changed }) => changed
+      ? '<mark class="inline-diff">' + escapeHtml(text) + '</mark>' : escapeHtml(text)).join(''));
+  }
+
   function renderDiffHtml(lines, filePath) {
     const lang = filePath ? inferLangFromPath(filePath) : 'generic';
-    return '<div class="diff-view">' + lines.map((line) => {
+    const highlighted = new Map();
+    if (state.settings.accurateDiffs) {
+      let remainingPairs = 48;
+      for (let index = 0; index < lines.length && remainingPairs > 0;) {
+        if (lines[index].t !== 'del') { index++; continue; }
+        const start = index;
+        while (lines[index]?.t === 'del') index++;
+        const firstAdded = index;
+        while (lines[index]?.t === 'add') index++;
+        const pairs = Math.min(firstAdded - start, index - firstAdded, remainingPairs);
+        remainingPairs -= pairs;
+        for (let offset = 0; offset < pairs; offset++) {
+          const pair = inlineDiff(lines[start + offset].s, lines[firstAdded + offset].s);
+          if (pair) {
+            highlighted.set(start + offset, pair[0]);
+            highlighted.set(firstAdded + offset, pair[1]);
+          }
+        }
+      }
+    }
+    return '<div class="diff-view">' + lines.map((line, index) => {
       const sign = line.t === 'add' ? '+' : line.t === 'del' ? '-' : ' ';
-      const content = line.t === 'ctx' ? highlightCode(line.s, lang) : escapeHtml(line.s);
+      const content = highlighted.get(index) ?? (line.t === 'ctx' ? highlightCode(line.s, lang) : escapeHtml(line.s));
       return (
         '<div class="diff-line ' + line.t + '">' +
           '<span class="diff-gutter">' + escapeHtml(line.n) + '</span>' +
@@ -5383,6 +5596,9 @@
     root.dataset.showBranch = String(Boolean(st.showBranch));
     root.dataset.showRateLimits = String(Boolean(st.showRateLimits));
     root.dataset.showTimings = String(Boolean(st.showTimings));
+    const diffModeChanged = root.dataset.accurateDiffs !== String(Boolean(st.accurateDiffs));
+    root.dataset.accurateDiffs = String(Boolean(st.accurateDiffs));
+    $('accurateDiffsBtn').setAttribute('aria-pressed', root.dataset.accurateDiffs);
     if (st.reducedMotion) root.dataset.motion = 'reduced';
     else delete root.dataset.motion;
 
@@ -5390,6 +5606,10 @@
     syncComposerEditorMode(false);
     renderHeader(false);
     renderSettingsPopover(false);
+    if (diffModeChanged) {
+      renderTranscript(false);
+      if (state.drawerOpen) fetchLiveDiff();
+    }
     requestAnimationFrame(() => positionActivePill(false));
     if (!silent) saveSettings();
   }
@@ -5727,7 +5947,7 @@
 
     connectionPill.className = 'status-pill ' + (state.connected ? 'connected' : 'disconnected');
     connectionDot.className = 'status-dot ' + (state.connected ? 'connected' : 'disconnected');
-    connectionLabel.textContent = state.connected ? 'Connected' : 'Reconnecting';
+    connectionLabel.textContent = state.connected ? 'Connected' : (pairingRequired ? 'Pairing required' : 'Reconnecting');
     sidebarHostDot.className = 'status-dot ' + (state.connected ? 'connected' : 'disconnected');
     sidebarHostLabel.textContent = state.connected ? 'Local host' : 'Disconnected';
     sidebarHostAddr.textContent = location.host;
@@ -5737,6 +5957,15 @@
       cwdEl.title = state.cwd;
     }
     reconnectBanner.classList.toggle('visible', !state.connected);
+    reconnectBanner.inert = state.connected;
+    const reconnectMessage = $('reconnectMessage');
+    const reconnectText = pairingRequired
+      ? 'Pair this browser to send messages. You can keep drafting.'
+      : 'Reconnecting to Codey… You can keep drafting.';
+    if (reconnectMessage.textContent !== reconnectText) reconnectMessage.textContent = reconnectText;
+    const reconnectButtonLabel = $('reconnectButtonLabel');
+    const reconnectAction = pairingRequired ? 'Pair browser' : 'Retry now';
+    if (reconnectButtonLabel.textContent !== reconnectAction) reconnectButtonLabel.textContent = reconnectAction;
     renderGoalBar();
   }
 
@@ -5805,17 +6034,28 @@
     });
   }
 
+  function describeEarlierActions(calls) {
+    const pages = calls.filter((call) => call.verbTone === 'search').length;
+    const commands = calls.filter((call) => call.verbTone === 'bash').length;
+    const files = new Set(calls.filter((call) => call.verbTone === 'edit').map((call) => call.arg)).size;
+    const other = calls.filter((call) => !['search', 'bash', 'edit'].includes(call.verbTone)).length;
+    const clause = (verb, n, singular, plural = singular + 's') => n ? `${verb} ${n} ${n === 1 ? singular : plural}` : '';
+    const parts = [clause('searched', pages, 'page'), clause('ran', commands, 'command'), clause('edited', files, 'file'), clause('used', other, 'tool')].filter(Boolean);
+    const description = parts.length > 2 ? parts.slice(0, -1).join(', ') + ', and ' + parts.at(-1) : parts.join(' and ');
+    return description.charAt(0).toUpperCase() + description.slice(1);
+  }
+
   function renderToolGroup(item, isNew, enterCls, enterStyle) {
     const latest = new Map();
     const category = (call) => call.verbTone || call.verb;
     for (const call of item.calls) {
       if (!call.startedAt) latest.set(category(call), call);
     }
-    const earlierCount = item.calls.filter((call) => !call.startedAt && latest.get(category(call)) !== call).length;
-    const disclosure = earlierCount
+    const earlier = item.calls.filter((call) => !call.startedAt && latest.get(category(call)) !== call);
+    const disclosure = earlier.length
       ? '<button class="trace-history-toggle" type="button" data-toggle-tool-history="' + escapeHtml(item.key) +
         '" aria-expanded="' + Boolean(item.historyExpanded) + '">' +
-        (item.historyExpanded ? 'Hide ' : 'Show ') + earlierCount + ' earlier ' + (earlierCount === 1 ? 'action' : 'actions') + '</button>'
+        (item.historyExpanded ? 'Hide earlier actions' : escapeHtml(describeEarlierActions(earlier))) + '</button>'
       : '';
     const calls = item.historyExpanded ? item.calls : item.calls.filter((call) => call.startedAt || latest.get(category(call)) === call);
     return '<div class="trace-list' + enterCls + '"' + enterStyle + '>' + disclosure + calls.map((call) => {
@@ -5914,6 +6154,43 @@
     prompts.forEach(showWebQuestion);
   }
 
+  function rateLimitResetText(resetsAtUnix, now) {
+    const minutes = Math.ceil((resetsAtUnix * 1000 - now) / 60000);
+    if (minutes <= 0) return 'reset due';
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+    if (days) return `resets in ${days}d ${hours % 24}h`;
+    if (hours) return `resets in ${hours}h ${minutes % 60}m`;
+    return `resets in ${minutes}m`;
+  }
+
+  function updateRateLimitCountdowns() {
+    const list = $('emptyRateLimits');
+    if (!list) return;
+    const now = Date.now() + serverClockOffset;
+    list.querySelectorAll('[data-rate-reset]').forEach((reset) => {
+      const text = rateLimitResetText(Number(reset.dataset.rateReset), now);
+      if (reset.textContent !== text) reset.textContent = text;
+    });
+  }
+
+  function renderEmptyRateLimits() {
+    const list = $('emptyRateLimits');
+    if (!list) return;
+    list.innerHTML = state.rateLimits.map((limit) => {
+      const remaining = 100 - Math.min(100, Math.max(0, limit.usedPct));
+      const label = escapeHtml(limit.label.toLowerCase());
+      let reset = '';
+      if (Number.isFinite(limit.resetsAtUnix)) {
+        reset = ', <span class="empty-rate-reset" data-rate-reset="' + limit.resetsAtUnix + '"></span>';
+      } else if (limit.resetsAt) {
+        reset = ', resets at ' + escapeHtml(limit.resetsAt);
+      }
+      return '<li>You have <strong class="empty-rate-percent">' + remaining + '%</strong> of your ' + label + ' left' + reset + '.</li>';
+    }).join('');
+    updateRateLimitCountdowns();
+  }
+
   function renderTranscript(staggerBase) {
     const s = activeSession();
     renderPlanRemainder(s);
@@ -5922,7 +6199,9 @@
         '<div class="empty-state">' +
           '<h1 class="empty-title">What should Codey work on?</h1>' +
           (state.cwd ? '<p class="empty-meta"><span class="code-text">' + escapeHtml(state.cwd) + '</span></p>' : '') +
+          '<ul id="emptyRateLimits" class="empty-rate-limits" role="list" aria-label="Rate limits"></ul>' +
         '</div>';
+      renderEmptyRateLimits();
       return;
     }
 
@@ -6572,29 +6851,92 @@
 
   function renderAttachments() {
     composerAttachments.classList.toggle('has-items', state.attachments.length > 0);
-    composerAttachments.innerHTML = state.attachments.map((name, idx) => (
-      '<span class="attach-chip" data-attach-idx="' + idx + '">' +
-        '<span>' + escapeHtml(name) + '</span>' +
-        '<button class="attach-chip-remove" type="button" data-rm-attach="' + idx + '" aria-label="Remove attachment">' +
+    composerAttachments.innerHTML = state.attachments.map((attachment) => (
+      '<span class="attach-chip" data-attachment="' + attachment.key + '">' +
+        '<span>' + escapeHtml(attachment.file.name || 'Pasted image') + '</span>' +
+        (attachment.error ? '<span class="attachment-error" role="status">' + escapeHtml(attachment.error) + '</span>' : '') +
+        (attachment.xhr ? '<progress class="attachment-progress" aria-label="Uploading ' + escapeHtml(attachment.file.name || 'pasted image') +
+          '" max="100"' + (attachment.progress == null ? '' : ' value="' + attachment.progress + '"') + '></progress>' : '') +
+        '<button class="attach-chip-remove" type="button" aria-label="Remove attachment">' +
           '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/></svg>' +
         '</button>' +
       '</span>'
     )).join('');
 
-    composerAttachments.querySelectorAll('[data-rm-attach]').forEach((btn) => {
+    composerAttachments.querySelectorAll('.attach-chip-remove').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-rm-attach'));
         const chip = btn.closest('.attach-chip');
-        if (chip) {
-          chip.classList.add('removing');
-          setTimeout(() => {
-            state.attachments.splice(idx, 1);
-            renderAttachments();
-            syncSendButton();
-          }, 125);
-        }
+        const index = state.attachments.findIndex((file) => file.key === chip.dataset.attachment);
+        if (index < 0) return;
+        const [removed] = state.attachments.splice(index, 1);
+        removed.xhr?.abort();
+        if (removed.id) fetch('/api/uploads/' + encodeURIComponent(removed.id), { method: 'DELETE' }).catch(() => {});
+        renderAttachments();
+        syncSendButton();
       });
     });
+  }
+
+  function addFiles(files) {
+    if (!sessionReady || navigation) return;
+    for (const file of files) {
+      if (state.attachments.length >= MAX_ATTACHMENTS) {
+        showToast('Attach up to ' + MAX_ATTACHMENTS + ' files per message', 'paperclip');
+        break;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        showToast((file.name || 'Pasted image') + ' exceeds 10 MiB', 'paperclip');
+        continue;
+      }
+      const xhr = new XMLHttpRequest();
+      const attachment = { key: nextKey('attachment'), file, xhr, id: null, progress: null, error: null };
+      state.attachments.push(attachment);
+      const settle = (error) => {
+        if (!state.attachments.includes(attachment)) return;
+        attachment.xhr = null;
+        attachment.error = error;
+        renderAttachments();
+        syncSendButton();
+      };
+      xhr.upload.addEventListener('progress', (event) => {
+        if (!event.lengthComputable) return;
+        attachment.progress = Math.round(event.loaded / event.total * 100);
+        const bar = composerAttachments.querySelector('[data-attachment="' + attachment.key + '"] progress');
+        if (bar) bar.value = attachment.progress;
+      });
+      xhr.addEventListener('load', () => {
+        if (xhr.status === 200) {
+          try { attachment.id = JSON.parse(xhr.responseText); } catch { /* malformed response */ }
+        }
+        settle(attachment.id ? null : xhr.responseText.trim() || 'Upload failed. Remove and attach again.');
+      });
+      xhr.addEventListener('error', () => settle('Upload failed. Remove and attach again.'));
+      xhr.addEventListener('timeout', () => settle('Upload timed out. Remove and attach again.'));
+      xhr.open('POST', '/api/uploads');
+      xhr.timeout = 60000;
+      xhr.setRequestHeader('X-Codey-File-Name', encodeURIComponent(file.name || 'pasted-image.png'));
+      xhr.send(file);
+    }
+    renderAttachments();
+    syncSendButton();
+  }
+
+  function handleFilePaste(event) {
+    const clipboard = event.clipboardData;
+    if (!clipboard) return false;
+    const files = Array.from(clipboard.files || []);
+    if (!files.length) {
+      for (const item of clipboard.items || []) {
+        if (item.kind === 'file') {
+          const file = item.getAsFile();
+          if (file) files.push(file);
+        }
+      }
+    }
+    if (!files.length) return false;
+    event.preventDefault();
+    addFiles(files);
+    return true;
   }
 
   /* -------------------------------------------------------------------------
@@ -7365,6 +7707,21 @@
         { type: 'sep' },
         { label: 'Paste from clipboard', icon: 'clipboard', key: 'v', shortcut: MOD_KEY + 'V', action: async () => {
           try {
+            const items = await navigator.clipboard?.read?.().catch(() => null);
+            if (items) {
+              const files = [];
+              for (const item of items) {
+                const type = item.types.find((type) => type.startsWith('image/'));
+                if (type) {
+                  const blob = await item.getType(type);
+                  files.push(new File([blob], 'pasted-image.' + type.split('/')[1], { type }));
+                }
+              }
+              if (files.length) {
+                addFiles(files);
+                return;
+              }
+            }
             const t = await navigator.clipboard.readText();
             if (t) insertTextInComposer(t);
           } catch {
@@ -7489,8 +7846,6 @@
    * ---------------------------------------------------------------------- */
   function syncSendButton() {
     const ready = sessionReady && !navigation;
-    composerInput.disabled = !ready;
-    composerWysiwyg.setAttribute('contenteditable', ready ? 'true' : 'false');
     newSessionBtn.disabled = !ready;
     const hasContent = getPromptText().trim().length > 0 || state.attachments.length > 0;
     if (ready && state.streaming && !hasContent) {
@@ -7502,7 +7857,7 @@
       return;
     }
     sendBtn.classList.remove('is-streaming');
-    const willDisable = !ready || !hasContent;
+    const willDisable = !ready || !hasContent || Boolean(uploadSubmission) || state.attachments.some((attachment) => !attachment.id);
     sendBtn.disabled = willDisable;
     state.lastSendDisabled = willDisable;
     const isSteer = state.streaming && !getPromptText().trimStart().startsWith('/');
@@ -7626,9 +7981,20 @@
   }
 
   function submitComposer() {
+    if (!sessionReady || navigation) return;
     const text = getPromptText().trim();
     const attached = state.attachments.slice();
     if (!text && !attached.length) return;
+    if (uploadSubmission || attached.some((attachment) => !attachment.id)) return;
+    if (attached.length) {
+      const request = uploadRequestPrefix + nextKey('-upload-');
+      const ids = attached.map((file) => file.id);
+      if (sendClientAction({ type: 'send_message', text, upload_ids: ids, upload_request: request })) {
+        uploadSubmission = { request, ids, text };
+        syncSendButton();
+      }
+      return;
+    }
 
     const firstCmd = text.split(/\s+/)[0];
     if (firstCmd === '/diff') {
@@ -7640,8 +8006,10 @@
       setSettingsOpen(true);
     } else if (firstCmd === '/shortcuts') {
       setShortcutsOpen(true);
-    } else if (!sendClientAction({ type: 'send_message', text, attachments: attached })) {
+    } else if (!sendClientAction({ type: 'send_message', text })) {
       return;
+    } else if (text === '/context') {
+      contextRequested = true;
     }
     bumpEl(sendBtn, 'launching');
     setPromptText('', false);
@@ -7794,13 +8162,11 @@
     updateSetting('theme', state.theme === 'dark' ? 'light' : 'dark');
   });
 
-  connectionPill.addEventListener('click', () => {
-    if (!state.connected) connectWebSocket(true);
-  });
+  connectionPill.addEventListener('click', reconnectNow);
 
   reconnectNowBtn.addEventListener('click', () => {
-    bumpEl(reconnectNowBtn, 'spinning');
-    connectWebSocket(true);
+    if (!pairingRequired) bumpEl(reconnectNowBtn, 'spinning');
+    reconnectNow();
   });
 
   const plansToggleBtn = $('plansToggleBtn');
@@ -7937,6 +8303,7 @@
     if (!state.drawerOpen && plansState.open) setPlansDrawerOpen(false);
     setDrawerOpen(!state.drawerOpen);
   });
+  $('accurateDiffsBtn').addEventListener('click', () => updateSetting('accurateDiffs', !state.settings.accurateDiffs));
   closeDrawerBtn.addEventListener('click', () => setDrawerOpen(false));
   plansToggleBtn.addEventListener('click', () => setPlansDrawerOpen(!plansState.open));
   closePlansDrawerBtn.addEventListener('click', () => setPlansDrawerOpen(false));
@@ -8049,10 +8416,8 @@
 
   attachBtn.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
-    Array.from(fileInput.files || []).forEach((f) => state.attachments.push(f.name));
+    addFiles(Array.from(fileInput.files || []));
     fileInput.value = '';
-    renderAttachments();
-    syncSendButton();
   });
 
   composerBox.addEventListener('dragover', (e) => {
@@ -8063,9 +8428,7 @@
   composerBox.addEventListener('drop', (e) => {
     e.preventDefault();
     composerBox.classList.remove('drag-over');
-    Array.from(e.dataTransfer.files || []).forEach((f) => state.attachments.push(f.name));
-    renderAttachments();
-    syncSendButton();
+    addFiles(Array.from(e.dataTransfer.files || []));
   });
 
   function handleComposerShortcuts(e) {
@@ -8141,6 +8504,7 @@
   });
 
   composerWysiwyg.addEventListener('paste', (e) => {
+    if (handleFilePaste(e)) return;
     const rawText = e.clipboardData?.getData('text/plain');
     if (rawText == null) return;
     e.preventDefault();
@@ -8280,6 +8644,7 @@
     resizeComposer();
     updateAutocomplete();
   });
+  composerInput.addEventListener('paste', handleFilePaste);
 
   composerInput.addEventListener('keydown', (e) => {
     if (handleComposerShortcuts(e)) return;
@@ -8350,6 +8715,7 @@
   }
 
   document.addEventListener('keydown', (e) => {
+    if ($('pairingDialog').open || $('contextDialog').open) return;
     if (ctxState.open) {
       const buttons = Array.from(contextMenu.querySelectorAll('.ctx-item:not(:disabled)'));
       if (e.key === 'Escape') {
@@ -8493,7 +8859,10 @@
     if (meta.mode) state.mode = meta.mode;
     if (typeof meta.persistentAvailable === 'boolean') state.persistentAvailable = meta.persistentAvailable;
     if (meta.meter) s.meter = meta.meter;
-    if (Array.isArray(meta.rateLimits)) state.rateLimits = meta.rateLimits;
+    if (Array.isArray(meta.rateLimits)) {
+      state.rateLimits = meta.rateLimits;
+      renderEmptyRateLimits();
+    }
     if ('goal' in meta) s.goal = meta.goal || null;
     if (typeof meta.running === 'boolean') {
       state.streaming = meta.running;
@@ -8596,6 +8965,29 @@
       setSessionNotice(sameRoute ? msg.error : '');
       syncSendButton();
       syncSessionRoute();
+      return;
+    }
+    if (msg.type === 'context_usage') {
+      if (!contextRequested) return;
+      contextRequested = false;
+      const dialog = $('contextDialog');
+      $('contextReport').textContent = msg.text;
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
+    if (msg.type === 'upload_result') {
+      if (!uploadSubmission || msg.request !== uploadSubmission.request) return;
+      const submission = uploadSubmission;
+      uploadSubmission = null;
+      if (msg.error) showToast(msg.error, 'paperclip');
+      else {
+        if (getPromptText().trim() === submission.text) setPromptText('', false);
+        state.attachments = state.attachments.filter((attachment) => !submission.ids.includes(attachment.id));
+        renderAttachments();
+        closeAutocomplete();
+        resizeComposer();
+      }
+      syncSendButton();
       return;
     }
     if (msg.type === 'user_message') {
@@ -8867,11 +9259,12 @@
 
   async function fetchLiveDiff() {
     const session = activeSession();
+    const request = ++diffRequest;
     try {
-      const res = await fetch('/api/diff');
+      const res = await fetch('/api/diff' + (state.settings.accurateDiffs ? '?accurate=true' : ''));
       if (!res.ok) return;
       const diff = await res.json();
-      if (session !== activeSession()) return;
+      if (session !== activeSession() || request !== diffRequest) return;
       state.diffFiles = Array.isArray(diff.files) ? diff.files : [];
       state.diffTotalAdd = Number(diff.totalAdd || 0);
       state.diffTotalDel = Number(diff.totalDel || 0);
@@ -8882,22 +9275,118 @@
     }
   }
 
-  function connectWebSocket(manual) {
+  async function fetchHostStats() {
+    if (!state.connected || document.hidden || hostStatsPending) return;
+    hostStatsPending = true;
+    const connection = wsClient;
+    try {
+      const response = await fetch('/api/host-stats');
+      if (!response.ok) return;
+      const stats = await response.json();
+      if (!state.connected || wsClient !== connection) return;
+      const update = (id, value) => {
+        const available = Number.isFinite(value);
+        $(id).textContent = available ? value + '%' : '—';
+        $(id + 'Fill').style.setProperty('--usage', available ? Math.min(100, Math.max(0, value)) / 100 : 0);
+      };
+      update('hostCpu', stats.cpu);
+      update('hostMemory', stats.memory);
+      $('hostStats').hidden = !Number.isFinite(stats.cpu) && !Number.isFinite(stats.memory);
+    } catch {
+      /* The next poll can recover from a transient failure. */
+    } finally {
+      hostStatsPending = false;
+    }
+  }
+
+  const pairingDialog = $('pairingDialog');
+  const pairingCode = $('pairingCode');
+  const pairingError = $('pairingError');
+  const pairingSubmit = $('pairingSubmit');
+
+  $('pairingLater').addEventListener('click', () => pairingDialog.close());
+  $('pairingForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    pairingError.hidden = true;
+    pairingSubmit.disabled = true;
+    try {
+      const response = await fetch('/api/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: pairingCode.value }),
+      });
+      if (response.ok) {
+        pairingCode.value = '';
+        await connectWebSocket(true);
+        return;
+      }
+      pairingError.textContent = response.status === 401
+        ? 'That code did not match. Check your terminal and try again.'
+        : response.status === 410 || response.status === 429
+          ? 'Run /web pair in your terminal for a new code.'
+          : 'Codey could not pair this browser. Check your connection and try again.';
+    } catch {
+      pairingError.textContent = 'Could not reach Codey. Check your connection and try again.';
+    } finally {
+      pairingSubmit.disabled = false;
+    }
+    pairingError.hidden = false;
+    pairingCode.select();
+  });
+
+  function retryWebSocket() {
+    wsReconnectTimer = setTimeout(() => connectWebSocket(false), wsBackoffMs);
+    wsBackoffMs = Math.min(wsBackoffMs * 1.8, 8000);
+  }
+
+  function reconnectNow() {
+    if (state.connected) return;
+    if (pairingRequired) {
+      if (!pairingDialog.open) pairingDialog.showModal();
+    } else {
+      connectWebSocket(true);
+    }
+  }
+
+  async function connectWebSocket(manual) {
+    const attempt = ++wsAttempt;
     clearTimeout(wsReconnectTimer);
     if (wsClient) {
       try { wsClient.close(); } catch { /* ignore */ }
       wsClient = null;
     }
     if (manual) wsBackoffMs = 500;
+    let auth;
+    try {
+      auth = await fetch('/api/auth', { cache: 'no-store' });
+    } catch {
+      if (attempt === wsAttempt) retryWebSocket();
+      return;
+    }
+    if (attempt !== wsAttempt) return;
+    if (auth.status === 401) {
+      pairingRequired = true;
+      renderHeader(false);
+      if (!hasConnected && !pairingDialog.open) pairingDialog.showModal();
+      return;
+    }
+    if (!auth.ok) {
+      retryWebSocket();
+      return;
+    }
+    pairingRequired = false;
+    if (pairingDialog.open) pairingDialog.close();
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(proto + '//' + location.host + '/ws');
     wsClient = ws;
 
     ws.addEventListener('open', () => {
       if (wsClient !== ws) return;
+      hasConnected = true;
       state.connected = true;
       wsBackoffMs = 500;
       renderHeader(false);
+      fetchHostStats();
     });
 
     ws.addEventListener('message', (e) => {
@@ -8913,13 +9402,15 @@
       if (wsClient !== ws) return;
       wsClient = null;
       state.connected = false;
+      uploadSubmission = null;
+      $('hostStats').hidden = true;
+      contextRequested = false;
       sessionReady = false;
       navigation = null;
       setSessionNotice('');
       syncSendButton();
       renderHeader(false);
-      wsReconnectTimer = setTimeout(() => connectWebSocket(false), wsBackoffMs);
-      wsBackoffMs = Math.min(wsBackoffMs * 1.8, 8000);
+      retryWebSocket();
     });
 
     ws.addEventListener('error', () => {
@@ -8945,6 +9436,8 @@
 
   boot();
   setInterval(updateToolTimers, 100);
+  setInterval(fetchHostStats, 2000);
+  setInterval(updateRateLimitCountdowns, 1000);
 })();
 </script>
 </body>
