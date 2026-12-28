@@ -1,4 +1,4 @@
-//! Catalog of TUI configuration editors and directly editable preferences shown by `/config`.
+//! Catalog of configuration editors and preferences shown by `/settings`.
 //!
 //! This module defines the stable grouping, copy, search terms, and displayed values. Rendering
 //! and interaction live in later modules so they can consume one ordered catalog.
@@ -61,6 +61,7 @@ pub(crate) enum ConfigEditor {
     StatusLine,
     TerminalTitle,
     Keyboard,
+    Model,
     ModelProviders,
     ReasoningSummary,
     MouseScrollSpeed,
@@ -95,6 +96,7 @@ pub(crate) struct ConfigPanelStatus {
     pub(crate) copy_on_select: bool,
     pub(crate) right_click_paste: Result<bool, &'static str>,
     pub(crate) custom_notification_filters: bool,
+    pub(crate) model_selection_available: bool,
     pub(crate) reasoning_summary: Result<Option<ReasoningSummary>, &'static str>,
 }
 
@@ -157,6 +159,12 @@ impl ConfigEditorHandoff {
 impl ConfigEditor {
     fn value(self, tui: &Tui, status: ConfigPanelStatus) -> ConfigSettingValue {
         let label = match self {
+            Self::Model if !status.model_selection_available => {
+                return ConfigSettingValue::Unavailable {
+                    reason: "Open a writable chat to choose its model and reasoning effort",
+                };
+            }
+            Self::Model => "Choose".to_string(),
             Self::ModelProviders => "Choose".to_string(),
             Self::ReasoningSummary => match status.reasoning_summary {
                 Ok(summary) => reasoning_summary_label(summary).into(),
@@ -220,15 +228,17 @@ enum ConfigSection {
     Input,
     Sessions,
     TextSelection,
+    Models,
 }
 
 impl ConfigSection {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Appearance,
         Self::Notifications,
         Self::Input,
         Self::Sessions,
         Self::TextSelection,
+        Self::Models,
     ];
 
     fn title(self) -> &'static str {
@@ -238,6 +248,7 @@ impl ConfigSection {
             Self::Input => "Input",
             Self::Sessions => "Sessions",
             Self::TextSelection => "Text selection",
+            Self::Models => "Models",
         }
     }
 }
@@ -440,14 +451,21 @@ fn settings(tui: &Tui, status: ConfigPanelStatus) -> Vec<ConfigSetting> {
             value: ConfigEditor::ResumeDirectory.value(tui, status),
         },
         ConfigSetting {
-            section: ConfigSection::Sessions,
+            section: ConfigSection::Models,
+            label: "Model and effort",
+            description: "Choose the model and reasoning effort for this chat",
+            keywords: "model reasoning thinking effort",
+            value: ConfigEditor::Model.value(tui, status),
+        },
+        ConfigSetting {
+            section: ConfigSection::Models,
             label: "Model providers",
             description: "Choose the default provider for new chats on the connected server",
             keywords: "provider gateway endpoint model default",
             value: ConfigEditor::ModelProviders.value(tui, status),
         },
         ConfigSetting {
-            section: ConfigSection::Sessions,
+            section: ConfigSection::Models,
             label: "Reasoning summary",
             description: "Choose the reasoning summary style for new chats on the connected server",
             keywords: "model thinking concise detailed none auto",

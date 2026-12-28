@@ -111,6 +111,10 @@ async fn plan_implementation_popup_context_usage_snapshot() {
 async fn plan_implementation_popup_yes_emits_submit_message_event() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.open_plan_implementation_prompt();
+    assert_matches!(
+        rx.try_recv(),
+        Ok(AppEvent::WebRemotePlanPromptOpened { .. })
+    );
 
     chat.handle_key_event(KeyEvent::from(KeyCode::Enter));
 
@@ -137,6 +141,10 @@ async fn plan_implementation_popup_clear_context_emits_clear_submit_event() {
     chat.on_plan_item_completed(plan_markdown.to_string());
     let _ = drain_insert_history(&mut rx);
     chat.open_plan_implementation_prompt();
+    assert_matches!(
+        rx.try_recv(),
+        Ok(AppEvent::WebRemotePlanPromptOpened { .. })
+    );
 
     chat.handle_key_event(KeyEvent::from(KeyCode::Down));
     chat.handle_key_event(KeyEvent::from(KeyCode::Enter));

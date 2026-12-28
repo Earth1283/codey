@@ -1384,7 +1384,7 @@ See the Codex keymap documentation for supported actions and examples."
                 app_server.backend_id(),
                 initial_generation,
             )]),
-            app_event_tx,
+            app_event_tx: app_event_tx.clone(),
             model_offers: Default::default(),
             thread_views: ThreadViews::new(app_server.backend_id(), chat_widget),
             workspace_command_runner: Some(workspace_command_runner),
@@ -1430,6 +1430,7 @@ See the Codex keymap documentation for supported actions and examples."
             pending_update_action: None,
             daemon_restart: None,
             remote_control_pending: false,
+            web_remote: crate::web_remote::WebRemoteBridge::new(app_event_tx.clone()),
             pending_shutdown_exit_thread_id: None,
             windows_sandbox: WindowsSandboxState {
                 prompt_after_trust: should_prompt_windows_sandbox_nux_at_startup

@@ -3,15 +3,14 @@ source: tui/src/config_panel/config_panel_tests.rs
 expression: "render(&panel, 100)"
 ---
 
-  Configuration
-  Changes save automatically
+  Settings
+  Preferences save as you change them
 
-   Appearance   Notifications   Input   Sessions   Text selection
+   Appearance   Notifications   Input   Sessions   Text selection   Models
 
   Notifications            Unavailable          Event-specific notifications are configured in conf…
 › Notify when              Unfocused ›          Notify only while you are away or while this termin…
   Test notification        Send in 5s           Send in 5 seconds so you can switch apps before the…
-
 
 
 

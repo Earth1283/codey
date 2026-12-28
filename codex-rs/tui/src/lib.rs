@@ -288,6 +288,7 @@ mod updates_cache;
 mod user_prompt;
 mod version;
 mod vim_search;
+mod web_remote;
 mod width;
 mod windows_sandbox;
 mod workspace_command;

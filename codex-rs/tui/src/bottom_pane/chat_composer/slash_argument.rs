@@ -39,6 +39,7 @@ mod named;
 pub(super) fn choices(command: SlashCommand) -> &'static [&'static str] {
     match command {
         SlashCommand::Raw => &["on", "off"],
+        SlashCommand::Web => &["9000", "status", "stop"],
         SlashCommand::Ide => &["on", "off", "status"],
         SlashCommand::Usage if !crate::analytics::member_usage_hidden() => {
             &["daily", "weekly", "cumulative"]

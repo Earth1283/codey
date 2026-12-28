@@ -217,7 +217,16 @@ impl CommandPopup {
             let matches = match match_command_name(command.command(), &filter_lower) {
                 Some(CommandMatch::Exact) => &mut out,
                 Some(CommandMatch::Prefix) => &mut prefix,
-                None => continue,
+                None => {
+                    if matches!(command, CommandItem::Builtin(SlashCommand::Config)) {
+                        match match_command_name("config", &filter_lower) {
+                            Some(CommandMatch::Exact) => out.push((command.clone(), None)),
+                            Some(CommandMatch::Prefix) => prefix.push((command.clone(), None)),
+                            None => {}
+                        }
+                    }
+                    continue;
+                }
             };
             matches.push((command.clone(), Some((0..filter_chars).collect())));
         }
@@ -588,6 +597,7 @@ mod tests {
                 "model".to_string(),
                 "memories".to_string(),
                 "mention".to_string(),
+                "meter".to_string(),
                 "mcp".to_string()
             ]
         );

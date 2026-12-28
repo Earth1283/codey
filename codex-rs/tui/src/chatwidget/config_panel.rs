@@ -27,6 +27,13 @@ impl ChatWidget {
         resume_current_availability: crate::config_panel::ResumeCurrentAvailability,
     ) {
         match handoff.editor {
+            ConfigEditor::Model => {
+                if !self.config_panel_status().model_selection_available {
+                    self.config_editor_open_failed("Model selection needs a writable chat.".into());
+                    return;
+                }
+                self.dispatch_command(crate::slash_command::SlashCommand::Model);
+            }
             ConfigEditor::ModelProviders => {
                 let (view, event) = crate::app::provider::loading();
                 self.bottom_pane.show_selection_view(view);
@@ -232,6 +239,11 @@ impl ChatWidget {
                 self.local_settings.transcript_mode,
             ),
             custom_notification_filters: self.local_settings.custom_notification_filters,
+            model_selection_available: self.is_session_configured()
+                && !self.read_only_history
+                && !self.is_read_only_view()
+                && !self.blocks_direct_input
+                && !self.thread_stream_disconnected,
             reasoning_summary: self
                 .config_panel_reasoning_summary
                 .map(|(_, summary)| summary)

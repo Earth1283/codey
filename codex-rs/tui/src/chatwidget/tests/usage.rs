@@ -31,6 +31,17 @@ async fn usage_menu_opens_analytics() {
 }
 
 #[tokio::test]
+async fn usage_menu_opens_meter_without_local_analytics() {
+    let (mut chat, mut rx, _ops) = make_chatwidget_manual(/*model_override*/ None).await;
+    set_chatgpt_auth(&mut chat);
+    chat.has_local_app_server = false;
+    chat.dispatch_command(SlashCommand::Usage);
+    chat.handle_key_event(KeyCode::End.into());
+    chat.handle_key_event(KeyCode::Enter.into());
+    assert_matches!(rx.try_recv(), Ok(AppEvent::OpenUsageMeter));
+}
+
+#[tokio::test]
 async fn hidden_member_usage_keeps_resets_and_quota_available() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     set_chatgpt_auth(&mut chat);

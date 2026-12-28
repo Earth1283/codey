@@ -57,6 +57,23 @@ impl App {
             AppEvent::ContinueMisalignment(review) => {
                 self.continue_misalignment(app_server, review).await;
             }
+            AppEvent::WebRemoteStarted { port, running } => {
+                self.web_remote.attach_running(running);
+                self.sync_web_remote_session(/*force*/ true).await;
+                self.chat_widget.add_info_message(
+                    format!("Web remote control listening on http://0.0.0.0:{port}"),
+                    Some("Run /web stop to close it or /web <port> to switch ports.".to_string()),
+                );
+            }
+            AppEvent::WebRemoteClientAction(WebClientAction::ListSessions) => {
+                self.list_web_remote_sessions(app_server).await;
+            }
+            AppEvent::WebRemoteClientAction(WebClientAction::OpenSession { thread_id }) => {
+                return Box::pin(self.open_web_remote_session(tui, app_server, thread_id)).await;
+            }
+            AppEvent::WebRemoteClientAction(WebClientAction::NewSession) => {
+                Box::pin(self.new_web_remote_session(tui, app_server)).await;
+            }
             AppEvent::ChooseNewSessionCheckout { name }
             | AppEvent::NewSession { name }
             | AppEvent::NewSessionInCurrentWorktree { name } => {
@@ -650,6 +667,7 @@ impl App {
                     && self.current_displayed_thread_id() == Some(id);
                 if finished_current_replay {
                     self.resume_visible_history(app_server, id);
+                    self.sync_web_remote_session(/*force*/ false).await;
                 }
                 // Keys typed against the old frame must not answer the newly revealed modal.
                 self.startup_protected_input_boundary |=
@@ -1245,6 +1263,7 @@ impl App {
                         RateLimitRefreshOrigin::Recovery | RateLimitRefreshOrigin::Periodic => {
                             // Re-evaluate snapshot age even when the backend cannot refresh it.
                             // This updates display freshness without authorizing model recovery.
+                            self.chat_widget.refresh_open_usage_limits();
                             self.chat_widget.refresh_status_surfaces();
                         },
                         RateLimitRefreshOrigin::StartupPrefetch {
@@ -1295,6 +1314,7 @@ impl App {
                 self.on_update_reasoning_effort(effort.clone());
                 self.sync_active_thread_reasoning_setting(app_server, effort)
                     .await;
+                self.sync_web_remote_metadata();
             }
             AppEvent::UpdateLunaReserveReasoning { thread_id, effort } => {
                 self.update_luna_reserve_reasoning(app_server, thread_id, effort)
@@ -1316,6 +1336,7 @@ impl App {
                         .await;
                     self.sync_active_thread_service_tier_to_cached_session()
                         .await;
+                    self.sync_web_remote_metadata();
                 }
             }
             AppEvent::ApplyModelSelection { model, effort } => {
@@ -1334,6 +1355,7 @@ impl App {
                     self.apply_default_model_selection(app_server, model, effort)
                         .await;
                 }
+                self.sync_web_remote_metadata();
             }
             AppEvent::VoiceControl { thread_id, control } => {
                 if thread_id == self.chat_widget.thread_id() || self.voice_owner_thread_id().is_some() {

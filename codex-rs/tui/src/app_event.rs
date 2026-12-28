@@ -384,6 +384,20 @@ pub(crate) enum AppEvent {
         backend_id: crate::backend_id::BackendId,
         result: crate::app::remote_control::Outcome,
     },
+    WebRemote(crate::web_remote::WebRemoteCommand),
+    WebRemoteStarted {
+        port: u16,
+        running: crate::web_remote::RunningWebServer,
+    },
+    WebRemoteStartFailed {
+        port: u16,
+        error: String,
+    },
+    WebRemoteClientAction(crate::web_remote::WebClientAction),
+    WebRemotePlanPromptOpened {
+        markdown: Option<String>,
+        context_usage_label: Option<String>,
+    },
     ConfirmDaemonRestart,
     RunDaemonRestart,
     ConfirmDaemonUpdate(crate::update_action::DaemonUpdateSource),
@@ -1089,6 +1103,9 @@ pub(crate) enum AppEvent {
     OpenAnalytics {
         view: Option<crate::analytics::TokenActivityView>,
     },
+
+    /// Open the live meter from the `/usage` menu.
+    OpenUsageMeter,
 
     /// Open the reset-credit flow selected from the `/usage` menu.
     OpenRateLimitResetCredits,

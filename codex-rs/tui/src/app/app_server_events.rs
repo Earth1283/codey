@@ -583,6 +583,7 @@ impl App {
         }
         match &notification {
             ServerNotification::ServerRequestResolved(notification) => {
+                self.web_remote.note_question_request_resolved(&notification.thread_id, &notification.request_id);
                 let notification_thread_id =
                     codex_protocol::ThreadId::from_string(&notification.thread_id).ok();
                 self.startup_events.retain(|event| {
@@ -650,6 +651,7 @@ impl App {
                 }
                 self.chat_widget
                     .on_rolling_rate_limit_snapshot(notification.rate_limits.clone());
+                self.sync_web_remote_metadata();
                 if workspace_hard_stop && self.chat_widget.has_chatgpt_account() {
                     // Background inference may publish a hard stop without a foreground Error.
                     self.refresh_rate_limits(app_server_client, RateLimitRefreshOrigin::Recovery);
@@ -1256,6 +1258,10 @@ impl App {
             .threads
             .pending_app_server_requests
             .note_buffered_request(&buffered_request);
+        if unsupported.is_none() {
+            self.web_remote
+                .observe_server_request(&buffered_request.request);
+        }
         if let Some(unsupported) = unsupported {
             self.reject_unsupported_app_server_request(
                 unsupported,

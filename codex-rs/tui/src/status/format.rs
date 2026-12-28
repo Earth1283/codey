@@ -128,6 +128,11 @@ impl FieldFormatter {
         available_inner_width.saturating_sub(self.value_offset)
     }
 
+    pub(super) fn value_width_for_label(&self, available_inner_width: usize, label: &str) -> usize {
+        self.value_width(available_inner_width)
+            .saturating_sub(display_width(label).saturating_sub(self.label_width))
+    }
+
     pub(crate) fn full_spans(
         &self,
         label: &str,

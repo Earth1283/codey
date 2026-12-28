@@ -1971,6 +1971,7 @@ impl App {
     }
 
     async fn finish_primary_session(&mut self, thread_id: ThreadId) -> Result<()> {
+        self.sync_web_remote_session(/*force*/ false).await;
         let pending = std::mem::take(&mut self.startup_events);
         for pending_event in pending {
             match pending_event {
@@ -2412,8 +2413,26 @@ impl App {
                     .threads
                     .turn_tips
                     .observe(&notification, Instant::now());
+                let web_running = self.web_remote.running_port().is_some();
+                if web_running {
+                    self.web_remote.observe_server_notification(&notification);
+                }
+                let refresh_web_meta = web_running
+                    && matches!(
+                        notification.as_ref(),
+                        ServerNotification::ThreadTokenUsageUpdated(_)
+                            | ServerNotification::ThreadNameUpdated(_)
+                            | ServerNotification::ThreadSettingsUpdated(_)
+                            | ServerNotification::ThreadGoalUpdated(_)
+                            | ServerNotification::ThreadGoalCleared(_)
+                            | ServerNotification::TurnStarted(_)
+                            | ServerNotification::TurnCompleted(_)
+                    );
                 self.chat_widget
                     .handle_server_notification(*notification, /*replay_kind*/ None);
+                if refresh_web_meta {
+                    self.sync_web_remote_metadata();
+                }
                 // History cells queued by completion must be applied before anchoring its tip.
                 if let Some(event) = tip_ready {
                     self.app_event_tx.send(event);

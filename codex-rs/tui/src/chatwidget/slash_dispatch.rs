@@ -674,16 +674,14 @@ impl ChatWidget {
             SlashCommand::Rc => self.app_event_tx.send(AppEvent::RemoteControl(
                 crate::app::remote_control::Action::Menu,
             )),
+            SlashCommand::Web => self.app_event_tx.send(AppEvent::WebRemote(
+                crate::web_remote::WebRemoteCommand::Start {
+                    port: crate::web_remote::DEFAULT_WEB_PORT,
+                },
+            )),
             SlashCommand::Warnings => self.app_event_tx.send(AppEvent::OpenWarnings),
-            SlashCommand::Status => {
-                let quota_request = self.rate_limit_source().map(|_| uuid::Uuid::new_v4());
-                self.show_status(quota_request);
-                if let Some(request_id) = quota_request {
-                    self.app_event_tx.send(AppEvent::RefreshRateLimits {
-                        origin: RateLimitRefreshOrigin::StatusCommand { request_id },
-                    });
-                }
-            }
+            SlashCommand::Status => self.open_status_display(super::status_view::Mode::Status),
+            SlashCommand::Meter => self.open_status_display(super::status_view::Mode::Meter),
             SlashCommand::Cd => {
                 self.dispatch_command_with_args(SlashCommand::Cd, "~".to_string(), Vec::new());
             }
@@ -806,7 +804,7 @@ impl ChatWidget {
     /// Branches that prepare arguments should pass `record_history: false` to the composer because
     /// the staged slash-command entry is the recall record; using the normal submission-history
     /// path as well would make a single command appear twice during Up-arrow navigation.
-    pub(super) fn dispatch_command_with_args(
+    pub(crate) fn dispatch_command_with_args(
         &mut self,
         cmd: SlashCommand,
         args: String,
@@ -956,6 +954,10 @@ impl ChatWidget {
             SlashCommand::Rc => self.add_error_message(
                 "Open /rc and choose Disable to turn off remote control.".into(),
             ),
+            SlashCommand::Web => match crate::web_remote::parse_web_command_args(trimmed) {
+                Ok(cmd) => self.app_event_tx.send(AppEvent::WebRemote(cmd)),
+                Err(message) => self.add_error_message(message),
+            },
             SlashCommand::Model if !trimmed.is_empty() => {
                 self.handle_model_command_args(trimmed);
                 self.app_event_tx.send(AppEvent::SettingsSelectionClosed);
@@ -1500,8 +1502,10 @@ impl ChatWidget {
         match cmd {
             SlashCommand::Ide
             | SlashCommand::Status
+            | SlashCommand::Meter
             | SlashCommand::Daemon
             | SlashCommand::Rc
+            | SlashCommand::Web
             | SlashCommand::Pwd
             | SlashCommand::Usage
             | SlashCommand::DebugConfig

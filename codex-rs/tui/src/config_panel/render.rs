@@ -422,9 +422,9 @@ impl Renderable for ConfigPanelHeader {
 }
 
 fn header(notice: Option<String>) -> Box<dyn Renderable> {
-    let subtitle = notice.unwrap_or_else(|| "Changes save automatically".to_string());
+    let subtitle = notice.unwrap_or_else(|| "Preferences save as you change them".to_string());
     Box::new(ConfigPanelHeader(vec![
-        Line::from("Configuration".bold()),
+        Line::from("Settings".bold()),
         Line::from(subtitle.dim()),
     ]))
 }

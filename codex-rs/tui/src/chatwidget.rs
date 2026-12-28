@@ -1016,6 +1016,12 @@ fn patch_approval_request_from_params(
     }
 }
 
+pub(crate) fn token_usage_info_from_app_server_public(
+    token_usage: ThreadTokenUsage,
+) -> TokenUsageInfo {
+    token_usage_info_from_app_server(token_usage)
+}
+
 fn token_usage_info_from_app_server(token_usage: ThreadTokenUsage) -> TokenUsageInfo {
     TokenUsageInfo {
         total_token_usage: token_usage.total.into(),
@@ -1259,6 +1265,7 @@ impl ChatWidget {
                 self.bottom_pane
                     .set_context_window(/*percent*/ None, /*used_tokens*/ None);
                 self.token_info = None;
+                self.refresh_status_token_usage();
             }
         }
     }
@@ -1270,6 +1277,7 @@ impl ChatWidget {
         let used_tokens = self.context_used_tokens(&info, percent.is_some());
         self.bottom_pane.set_context_window(percent, used_tokens);
         self.token_info = Some(info);
+        self.refresh_status_token_usage();
     }
 
     fn context_remaining_percent(&self, info: &TokenUsageInfo) -> Option<i64> {
@@ -1296,6 +1304,7 @@ impl ChatWidget {
                     self.bottom_pane
                         .set_context_window(/*percent*/ None, /*used_tokens*/ None);
                     self.token_info = None;
+                    self.refresh_status_token_usage();
                 }
             }
         }
@@ -2198,6 +2207,73 @@ impl ChatWidget {
             .unwrap_or_default()
     }
 
+    pub(crate) fn token_usage_info(&self) -> Option<&TokenUsageInfo> {
+        self.token_info.as_ref()
+    }
+
+    pub(crate) fn primary_rate_limit_snapshot(&self) -> Option<&RateLimitSnapshotDisplay> {
+        self.rate_limit_snapshots_by_limit_id
+            .get("codex")
+            .or_else(|| self.rate_limit_snapshots_by_limit_id.values().next())
+    }
+
+    pub(crate) fn current_goal(&self) -> Option<&AppThreadGoal> {
+        self.current_goal_status.as_ref().map(|state| state.goal())
+    }
+
+    pub(crate) fn current_approval_policy(&self) -> codex_app_server_protocol::AskForApproval {
+        self.config.permissions.approval_policy.value().into()
+    }
+
+    pub(crate) fn is_plan_mode(&self) -> bool {
+        self.active_mode_kind() == ModeKind::Plan
+    }
+
+    pub(crate) fn latest_proposed_plan_markdown(&self) -> Option<&str> {
+        self.transcript.latest_proposed_plan_markdown.as_deref()
+    }
+
+    pub(crate) fn set_latest_proposed_plan_markdown(&mut self, markdown: String) {
+        self.transcript.latest_proposed_plan_markdown = Some(markdown);
+    }
+
+    pub(crate) fn dismiss_plan_implementation_prompt(&mut self) {
+        if self
+            .bottom_pane
+            .dismiss_view_by_id(plan_implementation::PLAN_IMPLEMENTATION_VIEW_ID)
+            && self.bottom_pane.no_modal_or_popup_active()
+        {
+            self.on_modal_or_popup_closed();
+        }
+    }
+
+    pub(crate) fn interrupt_active_turn(&mut self) {
+        if self.is_cancellable_work_active() {
+            self.submit_op(AppCommand::interrupt());
+        }
+    }
+
+    pub(crate) fn submit_remote_input(&mut self, text: String) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if let Some(without_slash) = trimmed.strip_prefix('/') {
+            let (cmd_name, rest) = without_slash
+                .split_once(char::is_whitespace)
+                .map_or((without_slash, ""), |(name, rest)| (name, rest.trim()));
+            if let Ok(cmd) = cmd_name.parse::<SlashCommand>() {
+                if rest.is_empty() {
+                    self.dispatch_command(cmd);
+                } else {
+                    self.dispatch_command_with_args(cmd, rest.to_string(), Vec::new());
+                }
+                return;
+            }
+        }
+        self.submit_prompt(UserMessage::from(text), UserMessageSource::DirectEnter);
+    }
+
     pub(crate) fn restored_running_turn_id(&self) -> Option<&str> {
         self.last_turn_id()
             .filter(|_| self.turn_lifecycle.running_from_history)
@@ -2295,6 +2371,7 @@ impl ChatWidget {
 
     pub(crate) fn clear_token_usage(&mut self) {
         self.token_info = None;
+        self.refresh_status_token_usage();
     }
 }
 

@@ -25,6 +25,7 @@ use crate::config_update::format_config_error;
 use crate::external_agent_config_migration::flow::ExternalAgentConfigMigrationFlowOutcome;
 use crate::pager_overlay::TranscriptHistoryState;
 use crate::session_resume::cwds_differ;
+use crate::web_remote::WebClientAction;
 use codex_app_server_client::AppServerEvent;
 use codex_app_server_client::CloudRecoverySignInChanged;
 use codex_app_server_protocol::ThreadGoalStatus;
@@ -143,6 +144,16 @@ impl App {
                 thread,
                 Some("Reconnect and retry /feedback.".into()),
             );
+            return Ok(Dispatch::Done(AppRunControl::Continue));
+        }
+        if self.reconnect.offline
+            && let AppEvent::WebRemoteClientAction(action) = &event
+        {
+            match action {
+                WebClientAction::OpenSession { thread_id } => self.web_remote.finish_navigation(Some(*thread_id), Some("Codey is reconnecting.")),
+                WebClientAction::NewSession => self.web_remote.finish_navigation(/*thread_id*/ None, Some("Codey is reconnecting.")),
+                _ => {}
+            }
             return Ok(Dispatch::Done(AppRunControl::Continue));
         }
         if self.reconnect.offline
@@ -380,6 +391,26 @@ impl App {
                 }
             }
             AppEvent::RemoteControl(_) | AppEvent::RemoteControlForBackend { .. } | AppEvent::RemoteControlFinished { .. } => {}
+            AppEvent::WebRemote(cmd) => {
+                self.handle_web_remote_command(cmd);
+            }
+            AppEvent::WebRemoteStartFailed { port, error } => {
+                self.chat_widget.add_error_message(format!(
+                    "Could not start web remote control on 0.0.0.0:{port}: {error}"
+                ));
+            }
+            AppEvent::WebRemoteClientAction(action)
+                if !matches!(&action, WebClientAction::ListSessions | WebClientAction::OpenSession { .. } | WebClientAction::NewSession) =>
+            {
+                self.handle_web_remote_action(action);
+            }
+            AppEvent::WebRemotePlanPromptOpened {
+                markdown,
+                context_usage_label,
+            } => {
+                self.web_remote
+                    .note_plan_prompt_opened(markdown, context_usage_label);
+            }
             AppEvent::ConfirmDaemonRestart => self.confirm_daemon_restart(),
             AppEvent::RunDaemonRestart => {
                 if self.chat_widget.remote_connection.as_ref().is_some_and(|connection| connection.is_managed_daemon)
@@ -1394,6 +1425,9 @@ impl App {
                 self.overlay = Some(Overlay::Analytics(view));
                 tui.frame_requester().schedule_frame();
             }
+            AppEvent::OpenUsageMeter => {
+                self.chat_widget.dispatch_command(crate::slash_command::SlashCommand::Meter);
+            }
             AppEvent::OpenRateLimitResetCredits => {
                 let request_id = self.chat_widget.show_rate_limit_reset_loading_popup();
                 self.refresh_rate_limits(
@@ -2251,7 +2285,9 @@ impl App {
             AppEvent::Provider(event) => super::provider::handle(self, tui, app_server, event),
             AppEvent::OpenConfigEditor(handoff) => {
                 self.cancel_pending_key_chord();
-                if let Err(err) = tui.discard_pending_input_before_interactive_screen() {
+                if handoff.editor == crate::config_panel::ConfigEditor::Model && self.reconnect.offline {
+                    self.chat_widget.config_editor_open_failed("Reconnect to choose a model.".into());
+                } else if let Err(err) = tui.discard_pending_input_before_interactive_screen() {
                     tracing::warn!(%err, "failed to discard input before opening config editor");
                     self.chat_widget.config_editor_open_failed(format!(
                         "Failed to open setting because terminal input could not be cleared: {err}"
@@ -2481,6 +2517,8 @@ impl App {
             | AppEvent::AgentPickerThreadsLoaded { .. }
             | AppEvent::SelectAgentThread(..)
             | AppEvent::StartSide { .. }
+            | AppEvent::WebRemoteStarted { .. }
+            | AppEvent::WebRemoteClientAction(..)
             | AppEvent::SideCreated { .. }
             | AppEvent::SideChatRemovalFinished { .. }
             | AppEvent::SideChatArchived { .. }

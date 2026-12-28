@@ -18,6 +18,7 @@ use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_READ_ONLY;
 use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_WORKSPACE;
 use codex_protocol::models::PermissionProfile;
+use codex_protocol::num_format::format_with_separators;
 use codex_protocol::openai_models::ReasoningEffort;
 use codex_utils_path_uri::PathUri;
 use codex_utils_sandbox_summary::summarize_permission_profile;
@@ -43,6 +44,7 @@ use super::rate_limits::StatusRateLimitValue;
 use super::rate_limits::compose_rate_limit_data;
 use super::rate_limits::compose_rate_limit_data_many;
 use super::rate_limits::format_status_limit_summary;
+use super::rate_limits::render_limit_progress_bar;
 use super::rate_limits::render_status_limit_progress_bar;
 use super::remote_connection::RemoteConnectionStatus;
 use super::thread_usage::StatusThreadUsage;
@@ -60,11 +62,33 @@ struct StatusContextWindowData {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct StatusTokenUsageData {
-    total: i64,
-    input: i64,
-    output: i64,
+struct StatusTokenUsageData {
+    totals: TokenUsage,
+    observed: bool,
     context_window: Option<StatusContextWindowData>,
+}
+
+impl StatusTokenUsageData {
+    fn new(
+        info: Option<&TokenUsageInfo>,
+        totals: &TokenUsage,
+        configured_window: Option<i64>,
+    ) -> Self {
+        let default_usage = TokenUsage::default();
+        let (context, window) = match info {
+            Some(info) => (&info.last_token_usage, info.model_context_window),
+            None => (&default_usage, configured_window),
+        };
+        Self {
+            totals: totals.clone(),
+            observed: info.is_some() || !totals.is_zero(),
+            context_window: window.map(|window| StatusContextWindowData {
+                percent_remaining: context.percent_of_context_window_remaining(window),
+                tokens_in_context: context.tokens_in_context_window(),
+                window,
+            }),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -96,7 +120,15 @@ impl StatusReport {
     }
 
     pub(crate) fn copy_text(&self) -> String {
-        self.display_lines(u16::MAX)
+        Self::copy_lines(&self.display_lines(u16::MAX))
+    }
+
+    pub(crate) fn copy_usage_text(&self) -> String {
+        Self::copy_lines(&self.usage_tab(u16::MAX).lines)
+    }
+
+    fn copy_lines(lines: &[Line<'static>]) -> String {
+        lines
             .iter()
             .map(|line| line.to_string().trim_end().to_string())
             .collect::<Vec<_>>()
@@ -115,6 +147,16 @@ impl StatusReport {
         quota_plan: Option<PlanType>,
         now: DateTime<Local>,
     ) {
+        self.update_rate_limits(rate_limits, quota_plan, now, /*finished*/ true);
+    }
+
+    pub(crate) fn update_rate_limits(
+        &self,
+        rate_limits: &[RateLimitSnapshotDisplay],
+        quota_plan: Option<PlanType>,
+        now: DateTime<Local>,
+        finished: bool,
+    ) {
         let rate_limits = if rate_limits.len() <= 1 {
             compose_rate_limit_data(rate_limits.first(), now)
         } else {
@@ -126,7 +168,7 @@ impl StatusReport {
             .write()
             .expect("status rate-limit state poisoned");
         state.rate_limits = rate_limits;
-        state.refreshing_rate_limits = false;
+        state.refreshing_rate_limits &= !finished;
         state.update_quota_plan(quota_plan);
     }
 
@@ -154,7 +196,7 @@ pub(crate) struct StatusReport {
     thread_name: Option<String>,
     session_id: Option<String>,
     forked_from: Option<String>,
-    token_usage: StatusTokenUsageData,
+    token_usage: RwLock<StatusTokenUsageData>,
     rate_limit_state: RwLock<StatusRateLimitState>,
     thread_usage: StatusThreadUsage,
 }
@@ -334,23 +376,8 @@ impl StatusReport {
         }
         let session_id = session_id.as_ref().map(std::string::ToString::to_string);
         let forked_from = forked_from.map(|id| id.to_string());
-        let default_usage = TokenUsage::default();
-        let (context_usage, context_window) = match token_info {
-            Some(info) => (&info.last_token_usage, info.model_context_window),
-            None => (&default_usage, config.model_context_window),
-        };
-        let context_window = context_window.map(|window| StatusContextWindowData {
-            percent_remaining: context_usage.percent_of_context_window_remaining(window),
-            tokens_in_context: context_usage.tokens_in_context_window(),
-            window,
-        });
-
-        let token_usage = StatusTokenUsageData {
-            total: total_usage.blended_total(),
-            input: total_usage.non_cached_input(),
-            output: total_usage.output_tokens,
-            context_window,
-        };
+        let token_usage =
+            StatusTokenUsageData::new(token_info, total_usage, config.model_context_window);
         let rate_limits = if rate_limits.len() <= 1 {
             compose_rate_limit_data(rate_limits.first(), now)
         } else {
@@ -377,17 +404,27 @@ impl StatusReport {
             thread_name,
             session_id,
             forked_from,
-            token_usage,
+            token_usage: RwLock::new(token_usage),
             agents_summary,
             rate_limit_state: RwLock::new(rate_limit_state),
             thread_usage,
         }
     }
 
-    fn token_usage_spans(&self) -> Vec<Span<'static>> {
-        let total_fmt = format_tokens_compact(self.token_usage.total);
-        let input_fmt = format_tokens_compact(self.token_usage.input);
-        let output_fmt = format_tokens_compact(self.token_usage.output);
+    pub(crate) fn set_token_usage(&self, info: Option<&TokenUsageInfo>) {
+        let empty = TokenUsage::default();
+        let totals = info.map(|info| &info.total_token_usage).unwrap_or(&empty);
+        *self
+            .token_usage
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            StatusTokenUsageData::new(info, totals, /*configured_window*/ None);
+    }
+
+    fn token_usage_spans(totals: &TokenUsage) -> Vec<Span<'static>> {
+        let total_fmt = format_tokens_compact(totals.blended_total());
+        let input_fmt = format_tokens_compact(totals.non_cached_input());
+        let output_fmt = format_tokens_compact(totals.output_tokens);
 
         vec![
             Span::from(total_fmt),
@@ -402,20 +439,19 @@ impl StatusReport {
         ]
     }
 
-    fn context_window_spans(&self) -> Option<Vec<Span<'static>>> {
-        let context = self.token_usage.context_window.as_ref()?;
+    fn context_window_spans(context: &StatusContextWindowData) -> Vec<Span<'static>> {
         let percent = context.percent_remaining;
         let used_fmt = format_tokens_compact(context.tokens_in_context);
         let window_fmt = format_tokens_compact(context.window);
 
-        Some(vec![
+        vec![
             Span::from(format!("{percent}% left")),
             Span::from(" (").dim(),
             Span::from(used_fmt).dim(),
             Span::from(" used / ").dim(),
             Span::from(window_fmt).dim(),
             Span::from(")").dim(),
-        ])
+        ]
     }
 
     fn rate_limit_rows(
@@ -423,23 +459,29 @@ impl StatusReport {
         state: &StatusRateLimitState,
         available_inner_width: usize,
         formatter: &FieldFormatter,
+        meter: bool,
     ) -> Vec<ReportRow> {
+        let unavailable = if meter {
+            "No usage limits reported"
+        } else {
+            "not available for this account"
+        };
         match &state.rate_limits {
             StatusRateLimitData::Available(rows_data) => {
                 if rows_data.is_empty() {
-                    return vec![formatter.row(
-                        "Limits",
-                        vec![Span::from("not available for this account").dim()],
-                    )];
+                    return vec![formatter.row("Limits", vec![unavailable.dim()])];
                 }
 
-                self.format_limit_rows(rows_data, available_inner_width, formatter)
+                self.format_limit_rows(rows_data, available_inner_width, formatter, meter)
             }
             StatusRateLimitData::Stale(rows_data) => {
-                let mut lines = self.format_limit_rows(rows_data, available_inner_width, formatter);
+                let mut lines =
+                    self.format_limit_rows(rows_data, available_inner_width, formatter, meter);
                 lines.push(formatter.row(
                     "Warning",
-                    vec![Span::from(if state.refreshing_rate_limits {
+                    vec![Span::from(if meter {
+                        "last reported limits may be stale"
+                    } else if state.refreshing_rate_limits {
                         "limits may be stale - run /status again shortly."
                     } else {
                         "limits may be stale - start new turn to refresh."
@@ -449,21 +491,16 @@ impl StatusReport {
                 lines
             }
             StatusRateLimitData::Unavailable => {
-                vec![formatter.row(
-                    "Limits",
-                    vec![Span::from("not available for this account").dim()],
-                )]
+                vec![formatter.row("Limits", vec![unavailable.dim()])]
             }
             StatusRateLimitData::Missing => {
-                vec![formatter.row(
-                    "Limits",
-                    vec![Span::from(if state.refreshing_rate_limits {
-                        "refresh requested; run /status again shortly."
-                    } else {
-                        "data not available yet"
-                    })
-                    .dim()],
-                )]
+                let message = match (meter, state.refreshing_rate_limits) {
+                    (true, true) => "Checking for usage limits…",
+                    (true, false) => unavailable,
+                    (false, true) => "refresh requested; run /status again shortly.",
+                    (false, false) => "data not available yet",
+                };
+                vec![formatter.row("Limits", vec![message.dim()])]
             }
         }
     }
@@ -473,6 +510,7 @@ impl StatusReport {
         rows: &[StatusRateLimitRow],
         available_inner_width: usize,
         formatter: &FieldFormatter,
+        meter: bool,
     ) -> Vec<ReportRow> {
         let mut formatted = Vec::with_capacity(rows.len());
 
@@ -493,20 +531,25 @@ impl StatusReport {
                         format_status_limit_summary(percent_remaining)
                     };
                     value = summary.clone();
-                    let full_value_spans = vec![
-                        Span::from(render_status_limit_progress_bar(percent_remaining)),
-                        Span::from(" "),
-                        Span::from(summary.clone()),
-                    ];
+                    let value_width = if meter {
+                        formatter.value_width_for_label(available_inner_width, &row.label)
+                    } else {
+                        formatter.value_width(available_inner_width)
+                    };
+                    let bar = if meter {
+                        usage_bar(percent_remaining, value_width, summary.len())
+                    } else {
+                        Some(render_status_limit_progress_bar(percent_remaining))
+                    };
+                    let mut value_spans = vec![Span::from(summary)];
                     // On narrow terminals, keep the percentage visible rather than
                     // letting the fixed-width progress bar crowd out the reset time.
-                    let value_spans = if line_width(&Line::from(full_value_spans.clone()))
-                        <= formatter.value_width(available_inner_width)
+                    if let Some(bar) = bar
+                        && bar.chars().count() + 1 + line_width(&Line::from(value_spans.clone()))
+                            <= value_width
                     {
-                        full_value_spans
-                    } else {
-                        vec![Span::from(summary)]
-                    };
+                        value_spans.insert(0, format!("{bar} ").into());
+                    }
                     let base_spans = formatter.full_spans(row.label.as_str(), value_spans);
                     let base_line = Line::from(base_spans.clone());
 
@@ -600,6 +643,12 @@ impl StatusReport {
             StatusRateLimitData::Missing => push_label(labels, seen, "Limits"),
         }
     }
+}
+
+fn usage_bar(percent_remaining: f64, width: usize, summary_width: usize) -> Option<String> {
+    // Reserve columns for the brackets, separator and numeric percentage.
+    let segments = width.saturating_sub(summary_width + 3).min(20);
+    (segments >= 5).then(|| render_limit_progress_bar(percent_remaining, segments))
 }
 
 fn status_permission_summary(
@@ -733,6 +782,96 @@ impl StatusReport {
         configuration.lines
     }
 
+    pub(crate) fn usage_tab(&self, width: u16) -> StatusTab {
+        let width = usize::from(width);
+        if width == 0 {
+            return StatusTab::default();
+        }
+        let tokens = self
+            .token_usage
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self
+            .rate_limit_state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let show_member_usage = !crate::analytics::member_usage_hidden();
+        let show_limits = !self.uses_chatgpt_quota || show_member_usage;
+        let mut labels = vec!["Tokens".into(), "Context".into()];
+        let mut seen = labels.iter().cloned().collect();
+        if show_limits {
+            self.collect_rate_limit_labels(&state, &mut seen, &mut labels);
+        }
+        if show_member_usage {
+            self.thread_usage.push_labels(&mut labels, &mut seen);
+        }
+        let formatter = FieldFormatter::from_labels(&labels, width / 3, "");
+        let value_width = formatter.value_width(width);
+        let heading = |label: &'static str| ReportRow {
+            field: None,
+            lines: vec![Line::from(label.bold())],
+        };
+        let mut rows = vec![heading("This session")];
+        let totals = &tokens.totals;
+        let token_line = if tokens.observed {
+            Line::from(format!(
+                "{} total · {} input ({} cached) · {} output",
+                format_with_separators(totals.total_tokens),
+                format_with_separators(totals.input_tokens),
+                format_with_separators(totals.cached_input()),
+                format_with_separators(totals.output_tokens),
+            ))
+        } else {
+            Line::from("Waiting for token data".dim())
+        };
+        rows.push(formatter.wrapped_row("Tokens", token_line, value_width));
+        let context = tokens
+            .context_window
+            .as_ref()
+            .filter(|context| tokens.observed && context.window > 0);
+        let context_line = context.map_or_else(
+            || Line::from("Context size unavailable".dim()),
+            |context| {
+                let remaining = (100.0
+                    * (1.0 - context.tokens_in_context as f64 / context.window as f64))
+                    .clamp(0.0, 100.0);
+                let summary = if remaining > 0.0 && remaining < 1.0 {
+                    "<1% left".to_string()
+                } else {
+                    format_status_limit_summary(remaining)
+                };
+                let mut spans = Vec::new();
+                if let Some(bar) = usage_bar(remaining, value_width, summary.len()) {
+                    spans.push(format!("{bar} ").into());
+                }
+                spans.push(summary.into());
+                spans.push(
+                    format!(
+                        " · {} / {} tokens",
+                        format_with_separators(context.tokens_in_context),
+                        format_with_separators(context.window)
+                    )
+                    .dim(),
+                );
+                Line::from(spans)
+            },
+        );
+        rows.push(formatter.wrapped_row("Context", context_line, value_width));
+        if show_member_usage {
+            rows.extend(self.thread_usage.rows(&formatter, value_width));
+        }
+        if show_limits {
+            rows.push(ReportRow::spacer());
+            rows.push(heading(if self.uses_chatgpt_quota {
+                "Account limits"
+            } else {
+                "Provider limits"
+            }));
+            rows.extend(self.rate_limit_rows(&state, width, &formatter, /*meter*/ true));
+        }
+        formatter.layout(rows, width, "")
+    }
+
     fn render_sections(
         &self,
         width: u16,
@@ -743,6 +882,10 @@ impl StatusReport {
             return Default::default();
         }
         let tabbed = matches!(layout, StatusLayout::Tabs);
+        let tokens = self
+            .token_usage
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         #[expect(clippy::expect_used)]
         let rate_limit_state = self
@@ -797,7 +940,7 @@ impl StatusReport {
             push_label(&mut labels, &mut seen, "Collaboration mode");
         }
         push_label(&mut labels, &mut seen, "Token usage");
-        if self.token_usage.context_window.is_some() {
+        if tokens.context_window.is_some() {
             push_label(&mut labels, &mut seen, "Context window");
         }
         let show_member_usage = !crate::analytics::member_usage_hidden();
@@ -898,12 +1041,13 @@ impl StatusReport {
             rate_limit_state.account,
             Some(StatusAccountDisplay::ChatGpt { .. })
         ) {
-            overview.push(formatter.row("Token usage", self.token_usage_spans()));
+            overview.push(formatter.row("Token usage", Self::token_usage_spans(&tokens.totals)));
         }
 
-        if let Some(mut spans) = self.context_window_spans() {
+        if let Some(context) = &tokens.context_window {
+            let mut spans = Self::context_window_spans(context);
             let value = spans.iter().map(|span| span.content.as_ref()).collect();
-            if tabbed && let Some(context) = &self.token_usage.context_window {
+            if tabbed {
                 let bar = render_status_limit_progress_bar(context.percent_remaining as f64);
                 if line_width(&Line::from(spans.clone())) + bar.chars().count() < value_width {
                     spans.insert(0, format!("{bar} ").into());
@@ -913,7 +1057,12 @@ impl StatusReport {
         }
 
         if show_rate_limits {
-            overview.extend(self.rate_limit_rows(&rate_limit_state, available_width, &formatter));
+            overview.extend(self.rate_limit_rows(
+                &rate_limit_state,
+                available_width,
+                &formatter,
+                /*meter*/ false,
+            ));
         }
         if show_member_usage {
             let thread_usage_rows = self.thread_usage.rows(&formatter, value_width);

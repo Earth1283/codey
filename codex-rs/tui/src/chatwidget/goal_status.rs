@@ -23,6 +23,10 @@ impl GoalStatusState {
         self.goal.status == AppThreadGoalStatus::Active
     }
 
+    pub(super) fn goal(&self) -> &AppThreadGoal {
+        &self.goal
+    }
+
     pub(super) fn indicator(
         &self,
         now: Instant,

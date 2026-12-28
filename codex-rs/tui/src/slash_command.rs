@@ -39,6 +39,7 @@ pub enum SlashCommand {
     App,
     Init,
     Compact,
+    #[strum(to_string = "settings", serialize = "config")]
     Config,
     Recap,
     Plan,
@@ -56,9 +57,11 @@ pub enum SlashCommand {
     Diff,
     Mention,
     Status,
+    Meter,
     Daemon,
     #[strum(to_string = "rc", serialize = "remote")]
     Rc,
+    Web,
     Warnings,
     Cd,
     #[strum(to_string = "pwd", serialize = "cwd")]
@@ -102,7 +105,7 @@ impl SlashCommand {
     /// User-visible description shown in the popup.
     pub fn description(self) -> &'static str {
         match self {
-            SlashCommand::Config => "configure Codex preferences",
+            SlashCommand::Config => "open Codey settings",
             SlashCommand::Feedback => "send logs to maintainers or save a ZIP",
             SlashCommand::New => "start a new chat during a conversation",
             SlashCommand::Init => "create an AGENTS.md file with instructions for Codex",
@@ -129,8 +132,10 @@ impl SlashCommand {
             SlashCommand::Hooks => "view and manage lifecycle hooks",
             SlashCommand::Daemon => "Manage the local background server",
             SlashCommand::Rc => "manage remote control for the local background server",
+            SlashCommand::Web => "open web remote control on 0.0.0.0 (/web [port|status|stop])",
             SlashCommand::Warnings => "view retained warnings and diagnostic details",
             SlashCommand::Status => "show current session configuration and token usage",
+            SlashCommand::Meter => "show live token, context, and usage limits",
             SlashCommand::Cd => "change the current working directory",
             SlashCommand::Pwd => "show the current working directory",
             SlashCommand::Usage if crate::analytics::member_usage_hidden() => {
@@ -213,6 +218,7 @@ impl SlashCommand {
                 | SlashCommand::Btw
                 | SlashCommand::Resume
                 | SlashCommand::Rc
+                | SlashCommand::Web
         )
     }
 
@@ -229,6 +235,7 @@ impl SlashCommand {
                 | SlashCommand::Diff
                 | SlashCommand::Mention
                 | SlashCommand::Status
+                | SlashCommand::Meter
                 | SlashCommand::Daemon
                 | SlashCommand::Rc
                 | SlashCommand::Warnings
@@ -276,7 +283,9 @@ impl SlashCommand {
                 | SlashCommand::Quit
                 | SlashCommand::Exit
                 | SlashCommand::Status
+                | SlashCommand::Meter
                 | SlashCommand::Rc
+                | SlashCommand::Web
                 | SlashCommand::Warnings
                 | SlashCommand::DebugConfig
                 | SlashCommand::Pwd
@@ -329,8 +338,10 @@ impl SlashCommand {
             | SlashCommand::Skills
             | SlashCommand::Hooks
             | SlashCommand::Status
+            | SlashCommand::Meter
             | SlashCommand::Daemon
             | SlashCommand::Rc
+            | SlashCommand::Web
             | SlashCommand::Warnings
             | SlashCommand::Pwd
             | SlashCommand::Usage
@@ -391,6 +402,13 @@ mod tests {
     use super::SlashCommand;
 
     #[test]
+    fn settings_preserves_config_alias() {
+        assert_eq!(SlashCommand::Config.command(), "settings");
+        assert_eq!(SlashCommand::from_str("settings"), Ok(SlashCommand::Config));
+        assert_eq!(SlashCommand::from_str("config"), Ok(SlashCommand::Config));
+    }
+
+    #[test]
     fn stop_command_is_canonical_name() {
         assert_eq!(SlashCommand::Stop.command(), "stop");
     }
@@ -425,5 +443,14 @@ mod tests {
             SlashCommand::from_str("approve"),
             Ok(SlashCommand::AutoReview)
         );
+    }
+
+    #[test]
+    fn web_command_supports_inline_args_and_runs_during_task() {
+        assert_eq!(SlashCommand::Web.command(), "web");
+        assert_eq!(SlashCommand::from_str("web"), Ok(SlashCommand::Web));
+        assert!(SlashCommand::Web.supports_inline_args());
+        assert!(SlashCommand::Web.available_during_task());
+        assert!(SlashCommand::Web.available_when_thread_unavailable());
     }
 }

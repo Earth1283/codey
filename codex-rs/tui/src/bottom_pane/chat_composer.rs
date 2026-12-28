@@ -214,7 +214,7 @@
 //! The slash popup supports navigation and configured submit keys for local commands.
 //! Tab completes without queuing. A connection change keeps the same selection or leaves
 //! the menu unselected if the command disappears.
-//! Local commands include `/warnings`, `/config`, `/rc` (alias `/remote`, including `stop`),
+//! Local commands include `/warnings`, `/settings` (alias `/config`), `/rc` (alias `/remote`, including `stop`),
 //! `/feedback` (thread ID and reconnection guidance), `/quit`, and `/exit`. Searching for
 //! other commands shows that they require a server connection. `?` becomes literal input.
 //! When connected but the thread is unavailable, configured
@@ -562,7 +562,11 @@ pub enum InputResult {
 fn parent_owned_command_is_allowed(command: SlashCommand, args: &str) -> bool {
     if matches!(
         command,
-        SlashCommand::Export | SlashCommand::Title | SlashCommand::Statusline | SlashCommand::Rc
+        SlashCommand::Export
+            | SlashCommand::Title
+            | SlashCommand::Statusline
+            | SlashCommand::Rc
+            | SlashCommand::Web
     ) {
         return true;
     }
@@ -596,6 +600,7 @@ fn parent_owned_command_is_allowed(command: SlashCommand, args: &str) -> bool {
                 | SlashCommand::Import
                 | SlashCommand::Hooks
                 | SlashCommand::Status
+                | SlashCommand::Meter
                 | SlashCommand::Warnings
                 | SlashCommand::Daemon
                 | SlashCommand::Usage

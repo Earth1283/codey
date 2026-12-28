@@ -3,10 +3,10 @@ source: tui/src/config_panel/config_panel_tests.rs
 expression: "render(&panel, 140)"
 ---
 
-  Configuration
-  Changes save automatically
+  Settings
+  Preferences save as you change them
 
-   Appearance   Notifications   Input   Sessions   Text selection
+   Appearance   Notifications   Input   Sessions   Text selection   Models
 
   Copy on select        Auto · On ›          Copy transcript, footer, and composer selections on release; Auto follows terminal defaults
   Deselect after copy   [ ] Off              Remove read-only transcript and footer highlights after automatic copy succeeds

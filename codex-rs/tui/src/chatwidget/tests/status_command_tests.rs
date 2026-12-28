@@ -10,6 +10,58 @@ fn report(chat: &ChatWidget) -> Arc<StatusReport> {
 }
 
 #[tokio::test]
+async fn meter_updates_from_live_tokens_and_quota_reads() {
+    let (mut chat, mut events, _ops) = make_chatwidget_manual(/*model_override*/ None).await;
+    set_chatgpt_auth(&mut chat);
+    chat.dispatch_command(SlashCommand::Meter);
+
+    let initial = render_bottom_popup(&chat, /*width*/ 80);
+    assert!(initial.contains("Usage meter"));
+    assert!(initial.contains("Waiting for token data"));
+    assert!(initial.contains("Checking for usage limits"));
+    let Ok(AppEvent::RefreshRateLimits {
+        origin: RateLimitRefreshOrigin::StatusCommand { request_id },
+    }) = events.try_recv()
+    else {
+        panic!("expected an account quota read");
+    };
+
+    chat.set_token_info(Some(TokenUsageInfo {
+        total_token_usage: TokenUsage {
+            input_tokens: 18_000,
+            cached_input_tokens: 7_000,
+            output_tokens: 2_000,
+            total_tokens: 20_000,
+            ..Default::default()
+        },
+        last_token_usage: TokenUsage {
+            total_tokens: 5_000,
+            ..Default::default()
+        },
+        model_context_window: Some(20_000),
+    }));
+    chat.finish_status_rate_limit_refresh(request_id, vec![snapshot(/*percent*/ 36.0)]);
+    let updated = render_bottom_popup(&chat, /*width*/ 80);
+    for value in [
+        "20,000 total",
+        "7,000 cached",
+        "75% left",
+        "64% left",
+        "█",
+    ] {
+        assert!(updated.contains(value), "missing {value} in {updated}");
+    }
+    assert!(!updated.contains("Configuration"));
+
+    chat.on_rate_limit_snapshot(Some(snapshot(/*percent*/ 40.0)));
+    let narrow = render_bottom_popup(&chat, /*width*/ 38);
+    assert!(narrow.contains("60% left"), "{narrow}");
+
+    chat.set_token_info(None);
+    assert!(render_bottom_popup(&chat, /*width*/ 80).contains("Waiting for token data"));
+}
+
+#[tokio::test]
 async fn status_command_renders_immediately_and_refreshes_rate_limits_for_chatgpt_auth() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     set_chatgpt_auth(&mut chat);

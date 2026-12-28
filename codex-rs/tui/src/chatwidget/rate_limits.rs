@@ -498,6 +498,7 @@ impl ChatWidget {
         } else {
             self.rate_limit_snapshots_by_limit_id.clear();
             self.quota_plan = None;
+            self.refresh_open_usage_limits();
             self.refresh_billing_plan();
             self.codex_rate_limit_reached_type = None;
             self.codex_spend_control_reached = None;
@@ -590,6 +591,7 @@ impl ChatWidget {
         }
         self.rate_limit_snapshots_by_limit_id
             .insert(limit_id, display);
+        self.refresh_open_usage_limits();
     }
 
     fn lower_cost_preset(&self) -> Option<ModelPreset> {

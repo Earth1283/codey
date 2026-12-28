@@ -218,7 +218,26 @@ impl ChatWidget {
         self.refresh_status_surfaces();
     }
 
+    pub(super) fn open_status_display(&mut self, mode: super::status_view::Mode) {
+        let quota_request = self.rate_limit_source().map(|_| uuid::Uuid::new_v4());
+        self.show_status_display(quota_request, mode);
+        if let Some(request_id) = quota_request {
+            self.app_event_tx.send(AppEvent::RefreshRateLimits {
+                origin: RateLimitRefreshOrigin::StatusCommand { request_id },
+            });
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn show_status(&mut self, quota_request: Option<uuid::Uuid>) {
+        self.show_status_display(quota_request, super::status_view::Mode::Status);
+    }
+
+    fn show_status_display(
+        &mut self,
+        quota_request: Option<uuid::Uuid>,
+        mode: super::status_view::Mode,
+    ) {
         let default_usage = TokenUsage::default();
         let token_info = self.token_info.as_ref();
         let total_usage = token_info
@@ -288,6 +307,7 @@ impl ChatWidget {
             report,
             self.app_event_tx.clone(),
             self.bottom_pane.list_keymap(),
+            mode,
         );
         self.bottom_pane.show_view(Box::new(view));
     }
@@ -296,6 +316,30 @@ impl ChatWidget {
         self.bottom_pane
             .dismiss_view_by_id(crate::bottom_pane::STATUS_VIEW_ID);
         self.active_status = std::sync::Weak::new();
+    }
+
+    pub(super) fn refresh_status_token_usage(&self) {
+        if let Some(report) = self.active_status.upgrade() {
+            report.set_token_usage(self.token_info.as_ref());
+            self.request_redraw();
+        }
+    }
+
+    pub(crate) fn refresh_open_usage_limits(&self) {
+        if let Some(report) = self.active_status.upgrade() {
+            let snapshots: Vec<_> = self
+                .rate_limit_snapshots_by_limit_id
+                .values()
+                .cloned()
+                .collect();
+            report.update_rate_limits(
+                &snapshots,
+                self.quota_plan,
+                Local::now(),
+                /*finished*/ false,
+            );
+            self.request_redraw();
+        }
     }
 
     pub(crate) fn finish_status_rate_limit_refresh(

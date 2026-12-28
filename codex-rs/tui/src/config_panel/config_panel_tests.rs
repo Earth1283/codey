@@ -29,6 +29,7 @@ const STATUS: ConfigPanelStatus = ConfigPanelStatus {
     copy_on_select: true,
     right_click_paste: Ok(false),
     custom_notification_filters: false,
+    model_selection_available: true,
     reasoning_summary: Ok(None),
 };
 
@@ -89,6 +90,17 @@ fn config_panel_renders_each_group_at_a_stable_height() {
             .picker
             .handle_key_event(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
     }
+}
+
+#[test]
+fn settings_model_choice_opens_existing_editor() {
+    let (mut panel, mut events) = panel();
+    panel.handle_key_event(KeyCode::Left.into());
+    panel.handle_key_event(KeyCode::Enter.into());
+    assert!(matches!(
+        events.try_recv(),
+        Ok(AppEvent::OpenConfigEditor(handoff)) if handoff.editor == ConfigEditor::Model
+    ));
 }
 
 #[test]

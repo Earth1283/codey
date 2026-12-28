@@ -105,6 +105,15 @@ impl ChatWidget {
             });
         }
         menu.items.extend(self.year_recap_usage_item(today));
+        if show_analytics {
+            menu.items.push(SelectionItem {
+                name: "Open usage meter".to_string(),
+                description: Some("Live context and limits".into()),
+                actions: vec![Box::new(|tx| tx.send(AppEvent::OpenUsageMeter))],
+                dismiss_on_select: true,
+                ..Default::default()
+            });
+        }
         menu
     }
 

@@ -346,6 +346,7 @@ mod view_history;
 mod view_navigation;
 mod view_routing;
 mod voice_owner;
+mod web_remote;
 #[cfg(test)]
 #[path = "app/warnings_tests.rs"]
 mod warnings_tests;
@@ -667,6 +668,7 @@ pub(crate) struct App {
     /// Retained through all loop exits so shutdown cannot interrupt stop followed by start.
     daemon_restart: Option<JoinHandle<anyhow::Result<codex_app_server_daemon::LifecycleOutput>>>,
     remote_control_pending: bool,
+    web_remote: crate::web_remote::WebRemoteBridge,
 
     /// Tracks the thread we intentionally shut down while exiting the app.
     ///

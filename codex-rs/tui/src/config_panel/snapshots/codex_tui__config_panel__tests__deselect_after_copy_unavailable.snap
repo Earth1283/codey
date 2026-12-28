@@ -3,15 +3,14 @@ source: tui/src/config_panel/config_panel_tests.rs
 expression: "render(&panel, 50)"
 ---
 
-  Configuration
-  Changes save automatically
+  Settings
+  Preferences save as you change them
 
-  ‹  Input   Sessions   Text selection
+  ‹  Input   Sessions   Text selection   Models
 
   Search › deselect after copy
 
 › Deselect after copy      Unavailable
-
 
 
 

@@ -150,6 +150,7 @@ impl App {
         self.prepare_focused_widget(tui, app_server, thread_id);
         self.scrollback_has_older_history = app_server.has_older_history(thread_id);
         self.resume_visible_history(app_server, thread_id);
+        self.sync_web_remote_session(/*force*/ false).await;
         self.startup_protected_input_boundary = true;
         self.resume_thread_view_events().await;
         self.restore_thread_rename();

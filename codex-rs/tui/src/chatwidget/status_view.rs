@@ -44,18 +44,22 @@ use std::time::Duration;
 use std::time::Instant;
 use tokio::sync::watch;
 
-// Title, spacer, tabs.
-const HEADING_ROWS: u16 = 3;
 const REPORT_GAPS: u16 = 2;
 
-fn content_height(tabs: &[StatusTab]) -> u16 {
+fn content_height(tabs: &[StatusTab], heading_rows: u16) -> u16 {
     let report_rows = tabs
         .iter()
         .map(|tab| tab.lines.len())
         .max()
         .unwrap_or_default();
     let footer_rows = 1;
-    u16::try_from(report_rows.max(1) + usize::from(HEADING_ROWS) + footer_rows).unwrap_or(u16::MAX)
+    u16::try_from(report_rows.max(1) + usize::from(heading_rows) + footer_rows).unwrap_or(u16::MAX)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Status,
+    Meter,
 }
 
 pub(super) struct StatusView {
@@ -63,6 +67,7 @@ pub(super) struct StatusView {
     tx: AppEventSender,
     keys: ListKeymap,
     feedback: StatusCopyFeedback,
+    mode: Mode,
     tab: usize,
     notice: watch::Receiver<CopyNotice>,
     width: Cell<u16>,
@@ -71,13 +76,19 @@ pub(super) struct StatusView {
 }
 
 impl StatusView {
-    pub(super) fn new(report: Arc<StatusReport>, tx: AppEventSender, keys: ListKeymap) -> Self {
+    pub(super) fn new(
+        report: Arc<StatusReport>,
+        tx: AppEventSender,
+        keys: ListKeymap,
+        mode: Mode,
+    ) -> Self {
         let (feedback, notice) = watch::channel(None);
         Self {
             report,
             tx,
             keys,
             feedback,
+            mode,
             tab: 0,
             notice,
             width: Cell::new(u16::MAX),
@@ -86,10 +97,20 @@ impl StatusView {
         }
     }
 
-    fn tab_reports(&self, width: u16) -> [StatusTab; StatusReport::TAB_TITLES.len()] {
+    fn heading_rows(&self) -> u16 {
+        match self.mode {
+            Mode::Status => 3,
+            Mode::Meter => 1,
+        }
+    }
+
+    fn tab_reports(&self, width: u16) -> Vec<StatusTab> {
         let inner = popup_content_width(width);
         let width = if inner == 0 { width } else { inner };
-        self.report.tabs(width)
+        match self.mode {
+            Mode::Status => self.report.tabs(width).into(),
+            Mode::Meter => vec![self.report.usage_tab(width)],
+        }
     }
 
     fn shortcut(&self, key: char) -> Option<key_hint::KeyBinding> {
@@ -109,6 +130,13 @@ impl StatusView {
             format: CopyFormat::PlainText,
             feedback: Some(self.feedback.clone()),
         });
+    }
+
+    fn usage_url(&self) -> Option<&'static str> {
+        match self.mode {
+            Mode::Status => self.report.usage_url(),
+            Mode::Meter => None,
+        }
     }
 
     fn hints(&self, width: u16, selected: bool) -> HyperlinkLine {
@@ -152,7 +180,7 @@ impl StatusView {
                 }
                 line.push_span(label.dim(), url);
             };
-            if !tabs.is_empty() {
+            if self.mode == Mode::Status && !tabs.is_empty() {
                 let label = if compact && tabs == "←/→" {
                     "←→"
                 } else {
@@ -169,7 +197,7 @@ impl StatusView {
             if let Some(key) = &copy_all {
                 hint(key, if compact { "all" } else { "copy all" }, None);
             }
-            if let Some(url) = self.report.usage_url() {
+            if let Some(url) = self.usage_url() {
                 if self.shortcut('u').is_some() {
                     hint("u", usage_label, Some(url));
                 } else {
@@ -206,10 +234,17 @@ impl StatusView {
         if area.is_empty() {
             return;
         }
-        let title = Line::from(vec![">_ ".fg(accent_color()), "Session status".bold()]);
+        let label = match self.mode {
+            Mode::Status => "Session status",
+            Mode::Meter => "Usage meter",
+        };
+        let title = Line::from(vec![">_ ".fg(accent_color()), label.bold()]);
         let row = Rect { height: 1, ..area };
         let has_message = message.is_some();
-        let info = message.unwrap_or_else(|| Line::from(format!("v{CODEX_CLI_VERSION}").dim()));
+        let info = message.unwrap_or_else(|| match self.mode {
+            Mode::Status => Line::from(format!("v{CODEX_CLI_VERSION}").dim()),
+            Mode::Meter => Line::default(),
+        });
         if title.width() + 2 + info.width() <= usize::from(area.width) {
             title.render(row, buf);
             info.right_aligned().render(row, buf);
@@ -218,12 +253,12 @@ impl StatusView {
         } else {
             title.render(row, buf);
         }
-        if area.height > 1 {
+        if self.mode == Mode::Status && area.height > 1 {
             render_filled_tab_bar(
                 &StatusReport::TAB_TITLES,
                 self.tab,
                 Rect {
-                    y: row.y + area.height.min(HEADING_ROWS) - 1,
+                    y: row.y + area.height.min(self.heading_rows()) - 1,
                     ..row
                 },
                 buf,
@@ -254,14 +289,14 @@ impl BottomPaneView for StatusView {
     }
 
     fn handle_key_event(&mut self, key: KeyEvent) {
-        let count = StatusReport::TAB_TITLES.len();
         match self.keys.action_for(key) {
-            Some(ListAction::MoveLeft) => {
-                self.tab = (self.tab + count - 1) % count;
+            Some(ListAction::MoveLeft) if self.mode == Mode::Status => {
+                self.tab = (self.tab + StatusReport::TAB_TITLES.len() - 1)
+                    % StatusReport::TAB_TITLES.len();
                 self.viewport.get_mut().reset();
             }
-            Some(ListAction::MoveRight) => {
-                self.tab = (self.tab + 1) % count;
+            Some(ListAction::MoveRight) if self.mode == Mode::Status => {
+                self.tab = (self.tab + 1) % StatusReport::TAB_TITLES.len();
                 self.viewport.get_mut().reset();
             }
             Some(ListAction::Cancel) => self.done = true,
@@ -286,8 +321,13 @@ impl BottomPaneView for StatusView {
                     .copy_all_key()
                     .is_some_and(|binding| binding.is_press(key))
                 {
-                    self.copy("Whole status".into(), self.report.copy_text());
-                } else if let Some(url) = self.report.usage_url()
+                    match self.mode {
+                        Mode::Status => self.copy("Whole status".into(), self.report.copy_text()),
+                        Mode::Meter => {
+                            self.copy("Usage meter".into(), self.report.copy_usage_text())
+                        }
+                    }
+                } else if let Some(url) = self.usage_url()
                     && self
                         .shortcut('u')
                         .is_some_and(|binding| binding.is_press(key))
@@ -314,7 +354,7 @@ impl BottomPaneView for StatusView {
 
 impl Renderable for StatusView {
     fn desired_height(&self, width: u16) -> u16 {
-        content_height(&self.tab_reports(width))
+        content_height(&self.tab_reports(width), self.heading_rows())
             .saturating_add(REPORT_GAPS + menu_surface_padding_height())
     }
 
@@ -327,7 +367,9 @@ impl Renderable for StatusView {
         self.width.set(area.width);
         let padded = render_menu_surface(area, buf);
         // The first spare row separates the report from the footer, the second from the tabs.
-        let spare = area.height.saturating_sub(content_height(&tabs));
+        let spare = area
+            .height
+            .saturating_sub(content_height(&tabs, self.heading_rows()));
         let tab_gap = u16::from(spare >= REPORT_GAPS);
         let padding = spare
             .saturating_sub(REPORT_GAPS)
@@ -337,7 +379,10 @@ impl Renderable for StatusView {
             height: area.height - padding,
             ..if padded.width > 0 { padded } else { area }
         };
-        let header_height = inner.height.saturating_sub(2).min(HEADING_ROWS + tab_gap);
+        let header_height = inner
+            .height
+            .saturating_sub(2)
+            .min(self.heading_rows() + tab_gap);
         self.render_header(
             Rect {
                 height: header_height,

@@ -3026,7 +3026,7 @@ async fn settings_menus_open_and_close_during_a_turn() {
         chat.handle_key_event(KeyCode::Esc.into());
         assert!(chat.no_modal_or_popup_active(), "{command}");
     }
-    insta::assert_snapshot!(menus.join(", "), @"Keymap, Configuration, Select Syntax Theme, TUI mode for next launch, Experimental features");
+    insta::assert_snapshot!(menus.join(", "), @"Keymap, Settings, Select Syntax Theme, TUI mode for next launch, Experimental features");
     chat.insert_str("/vim");
     chat.handle_key_event(KeyCode::Enter.into());
     assert!(chat.composer_is_vim_enabled());
