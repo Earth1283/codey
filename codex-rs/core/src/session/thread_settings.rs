@@ -87,10 +87,23 @@ impl Session {
 
     /// Captures and flushes current settings under the shared persistence permit.
     pub(crate) async fn checkpoint_thread_settings(&self) -> ThreadStoreResult<()> {
+        self.checkpoint_thread_settings_with_codey_response_mode(/*codey_response_mode*/ None)
+            .await
+    }
+
+    pub(crate) async fn checkpoint_thread_settings_with_codey_response_mode(
+        &self,
+        codey_response_mode: Option<String>,
+    ) -> ThreadStoreResult<()> {
         let _settings_guard = acquire_persistence_lock(self).await;
         if let Some(live_thread) = self.live_thread() {
+            let event = EventMsg::ThreadSettingsApplied(ThreadSettingsAppliedEvent {
+                thread_id: Some(self.thread_id()),
+                thread_settings: self.thread_settings_snapshot().await,
+                codey_response_mode,
+            });
             live_thread
-                .append_items(&[RolloutItem::EventMsg(applied_event(self).await)])
+                .append_items(&[RolloutItem::EventMsg(event)])
                 .await?;
             live_thread.flush().await?;
         }
@@ -274,6 +287,7 @@ pub(super) async fn emit_applied(
     let msg = EventMsg::ThreadSettingsApplied(ThreadSettingsAppliedEvent {
         thread_id: Some(session.thread_id()),
         thread_settings: snapshot,
+        codey_response_mode: None,
     });
     session
         .send_event_raw_without_materializing_rollout(Event {
@@ -288,5 +302,6 @@ pub(super) async fn applied_event(session: &Session) -> EventMsg {
     EventMsg::ThreadSettingsApplied(ThreadSettingsAppliedEvent {
         thread_id: Some(session.thread_id()),
         thread_settings: session.thread_settings_snapshot().await,
+        codey_response_mode: None,
     })
 }

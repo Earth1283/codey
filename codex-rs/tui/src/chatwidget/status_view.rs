@@ -63,6 +63,7 @@ pub(super) enum Mode {
 }
 
 pub(super) struct StatusView {
+    activity: super::activity::Activity,
     report: Arc<StatusReport>,
     tx: AppEventSender,
     keys: ListKeymap,
@@ -77,6 +78,7 @@ pub(super) struct StatusView {
 
 impl StatusView {
     pub(super) fn new(
+        activity: super::activity::Activity,
         report: Arc<StatusReport>,
         tx: AppEventSender,
         keys: ListKeymap,
@@ -84,6 +86,7 @@ impl StatusView {
     ) -> Self {
         let (feedback, notice) = watch::channel(None);
         Self {
+            activity,
             report,
             tx,
             keys,
@@ -109,7 +112,11 @@ impl StatusView {
         let width = if inner == 0 { width } else { inner };
         match self.mode {
             Mode::Status => self.report.tabs(width).into(),
-            Mode::Meter => vec![self.report.usage_tab(width)],
+            Mode::Meter => {
+                let mut tab = self.report.usage_tab(width);
+                tab.lines.extend(self.activity.lines(width));
+                vec![tab]
+            }
         }
     }
 

@@ -7,6 +7,11 @@ codex_rust_crate(
         "assets/**",
     ]) + [
         "src/web_remote/ui.html",
+        "src/web_remote/workspace.css",
+        "src/web_remote/workspace_palette.css",
+        "src/web_remote/workspace.js",
+        "src/web_remote/workspace_palette.js",
+        "src/web_remote/workspace_tools.js",
     ],
     crate_name = "codex_tui",
     # Keep other local Bazel work out of the startup and editor handoff reply windows.

@@ -1212,6 +1212,11 @@ impl TurnRequestProcessor {
         let (_, thread) = self.load_thread(&params.thread_id).await?;
         self.ensure_direct_input_allowed(request_id, thread.as_ref())
             .await?;
+        if params.codey_response_mode.as_deref().is_some_and(|mode| {
+            !matches!(mode, "simple" | "agentic" | "long_run")
+        }) {
+            return Err(invalid_params("invalid Codey response mode"));
+        }
         let cwd = resolve_request_cwd(params.cwd)?;
         let environments =
             resolve_turn_environment_requests(self.thread_manager.as_ref(), params.environments)?;
@@ -1266,6 +1271,11 @@ impl TurnRequestProcessor {
                 })?;
         }
 
+        if let Some(mode) = params.codey_response_mode {
+            thread.checkpoint_codey_response_mode(mode).await.map_err(|error| {
+                internal_error(format!("failed to record Codey response mode: {error}"))
+            })?;
+        }
         Ok(ThreadSettingsUpdateResponse {})
     }
 

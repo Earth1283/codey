@@ -6113,6 +6113,7 @@ async fn standalone_settings_invalidate_continuation_before_delivering_acceptanc
         .send(Event {
             id: "occupied".into(),
             msg: EventMsg::ThreadSettingsApplied(ThreadSettingsAppliedEvent {
+                codey_response_mode: None,
                 thread_id: Some(session.thread_id()),
                 thread_settings: session.thread_settings_snapshot().await,
             }),
@@ -6229,6 +6230,7 @@ async fn compaction_persists_resume_metadata_and_companion_records() {
         previous_turn_settings: Some(previous_turn_settings),
     };
     let expected_settings = ThreadSettingsAppliedEvent {
+        codey_response_mode: None,
         thread_id: Some(session.thread_id()),
         thread_settings: session.thread_settings_snapshot().await,
     };

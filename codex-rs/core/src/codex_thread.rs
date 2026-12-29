@@ -1154,6 +1154,12 @@ impl CodexThread {
         self.session.checkpoint_thread_settings().await
     }
 
+    pub async fn checkpoint_codey_response_mode(&self, mode: String) -> ThreadStoreResult<()> {
+        self.session
+            .checkpoint_thread_settings_with_codey_response_mode(Some(mode))
+            .await
+    }
+
     fn thread_settings_update(
         &self,
         overrides: CodexThreadSettingsOverrides,

@@ -310,6 +310,7 @@ fn thread_settings_applied_item(
 ) -> RolloutItem {
     RolloutItem::EventMsg(EventMsg::ThreadSettingsApplied(
         ThreadSettingsAppliedEvent {
+            codey_response_mode: None,
             thread_id: Some(thread_id),
             thread_settings: snapshot,
         },

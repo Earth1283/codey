@@ -1,0 +1,147 @@
+#workspaceDialog[data-view="Commands"] {
+  margin: min(16dvh, 120px) auto auto;
+  max-height: 80dvh;
+  border-radius: 12px;
+  overflow: hidden;
+
+  header {
+    display: none;
+  }
+  #workspaceBody {
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #workspaceBody button {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+  .palette-search {
+    display: grid;
+    position: relative;
+    border-bottom: 1px solid var(--border);
+  }
+  #workspaceBody input,
+  .palette-search > div {
+    grid-area: 1/1;
+    width: 100%;
+    min-width: 0;
+    padding: 15px 68px 15px 18px;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    font: inherit;
+    font-size: 15px;
+    line-height: 20px;
+    white-space: pre;
+    overflow: hidden;
+    background: transparent;
+    outline: none;
+  }
+  .palette-search > div {
+    color: var(--text-tertiary);
+    pointer-events: none;
+    mask-image: linear-gradient(to left, transparent 55px, black 68px);
+  }
+  .palette-search > div span:first-child {
+    color: transparent;
+  }
+  #workspaceBody .palette-search button,
+  kbd {
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    font: 11px/15px var(--font-mono);
+  }
+  .palette-search button {
+    position: absolute;
+    top: 14px;
+    right: 15px;
+  }
+  #paletteResults {
+    max-height: 340px;
+    overflow: auto;
+    padding: 6px;
+    overscroll-behavior: contain;
+  }
+  .palette-group {
+    font-size: 11px;
+    color: var(--text-secondary);
+    padding: 7px 12px 4px;
+  }
+  #workspaceBody #paletteResults button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 12px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text);
+    border-radius: 6px;
+    transition:
+      background-color 95ms ease,
+      transform 140ms var(--ease-spring);
+  }
+  #paletteResults span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #paletteResults small {
+    margin-left: auto;
+    color: var(--text-secondary);
+    flex: none;
+    font-size: 11px;
+  }
+  #workspaceBody #paletteResults button[aria-selected="true"],
+  #workspaceBody .palette-search button:hover {
+    background: var(--surface-hover);
+  }
+  footer {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    min-height: 40px;
+    padding: 8px 18px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    border-top: 1px solid var(--border);
+  }
+  footer span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  #workspaceBody footer button {
+    margin-left: auto;
+  }
+  #workspaceBody footer button:hover {
+    color: var(--text);
+  }
+  @media (max-width: 560px) {
+    footer span,
+    footer:has(button[hidden]) {
+      display: none;
+    }
+    #workspaceBody input,
+    .palette-search > div {
+      font-size: 16px;
+    }
+    #workspaceBody #paletteResults button {
+      min-height: 42px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #workspaceBody #paletteResults button {
+      transition: none;
+    }
+  }
+}

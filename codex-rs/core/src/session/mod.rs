@@ -2155,6 +2155,7 @@ impl Session {
                 if persisted_settings != Some(&current_settings) {
                     self.persist_rollout_items(&[RolloutItem::EventMsg(
                         EventMsg::ThreadSettingsApplied(ThreadSettingsAppliedEvent {
+                            codey_response_mode: None,
                             thread_id: Some(thread_id),
                             thread_settings: current_settings,
                         }),

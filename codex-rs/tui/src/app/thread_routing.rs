@@ -1309,6 +1309,7 @@ impl App {
         if self.threads.abandoned_side_threads.contains(&thread_id) {
             return Ok(());
         }
+        self.persist_web_checklist(thread_id, &notification);
         let focused = self.active_thread_id() == Some(thread_id);
         // Cloud attaches before reading history. The live stream can repeat events
         // from the snapshot, including a completion that would release queued input.
@@ -1353,6 +1354,11 @@ impl App {
                     .and_then(|error| error.codex_error_info.as_ref()),
                 _ => None,
             } == Some(&AppServerCodexErrorInfo::MisalignmentPolicyViolation);
+        if misalignment_policy_violation
+            || matches!(notification, ServerNotification::ThreadGoalCleared(_))
+        {
+            self.cancel_pending_web_resume(thread_id);
+        }
         if misalignment_policy_violation && self.active_side_parent_thread_id() == Some(thread_id) {
             if self.chat_widget.is_user_turn_pending_or_running() {
                 self.chat_widget.submit_op(AppCommand::Interrupt);
@@ -2428,8 +2434,15 @@ impl App {
                             | ServerNotification::TurnStarted(_)
                             | ServerNotification::TurnCompleted(_)
                     );
+                let goal_updated = matches!(
+                    notification.as_ref(),
+                    ServerNotification::ThreadGoalUpdated(_)
+                );
                 self.chat_widget
                     .handle_server_notification(*notification, /*replay_kind*/ None);
+                if goal_updated && let Some(goal) = self.chat_widget.current_goal() {
+                    self.reconcile_web_usage_resume(goal);
+                }
                 if refresh_web_meta {
                     self.sync_web_remote_metadata();
                 }

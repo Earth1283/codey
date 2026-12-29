@@ -410,7 +410,7 @@ impl App {
                 }
             }
             AppEvent::WebRemoteClientAction(action)
-                if !matches!(&action, WebClientAction::ListSessions | WebClientAction::OpenSession { .. } | WebClientAction::NewSession) =>
+                if !matches!(&action, WebClientAction::ListSessions | WebClientAction::OpenSession { .. } | WebClientAction::NewSession | WebClientAction::SetResponseMode { .. } | WebClientAction::SetModel { .. }) =>
             {
                 self.handle_web_remote_action(action);
             }
@@ -2529,6 +2529,7 @@ impl App {
             | AppEvent::StartSide { .. }
             | AppEvent::WebRemoteStarted
             | AppEvent::WebRemoteClientAction(..)
+            | AppEvent::WebResumeAfterLimit { .. }
             | AppEvent::SideCreated { .. }
             | AppEvent::SideChatRemovalFinished { .. }
             | AppEvent::SideChatArchived { .. }

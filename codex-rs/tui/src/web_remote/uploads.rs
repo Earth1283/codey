@@ -155,18 +155,22 @@ pub(super) async fn remove(State(ctx): State<ServerContext>, Path(id): Path<Uuid
     StatusCode::NO_CONTENT
 }
 
-fn create_upload(
-    name: String,
-    bytes: Bytes,
-    directory: std::path::PathBuf,
-) -> std::io::Result<Upload> {
-    let mime = match image::guess_format(&bytes).ok() {
+pub(super) fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    match image::guess_format(bytes).ok() {
         Some(image::ImageFormat::Png) => Some("image/png"),
         Some(image::ImageFormat::Jpeg) => Some("image/jpeg"),
         Some(image::ImageFormat::Gif) => Some("image/gif"),
         Some(image::ImageFormat::WebP) => Some("image/webp"),
         _ => None,
-    };
+    }
+}
+
+fn create_upload(
+    name: String,
+    bytes: Bytes,
+    directory: std::path::PathBuf,
+) -> std::io::Result<Upload> {
+    let mime = image_mime(&bytes);
     let size = bytes.len();
     let content = if let Some(mime) = mime {
         UploadContent::Image(format!("data:{mime};base64,{}", STANDARD.encode(bytes)).into())

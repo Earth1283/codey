@@ -651,6 +651,9 @@ impl App {
                 }
                 self.chat_widget
                     .on_rolling_rate_limit_snapshot(notification.rate_limits.clone());
+                if let Some(goal) = self.chat_widget.current_goal() {
+                    self.reconcile_web_usage_resume(goal);
+                }
                 self.sync_web_remote_metadata();
                 if workspace_hard_stop && self.chat_widget.has_chatgpt_account() {
                     // Background inference may publish a hard stop without a foreground Error.

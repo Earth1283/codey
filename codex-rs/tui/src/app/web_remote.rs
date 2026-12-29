@@ -15,9 +15,13 @@ use crate::web_remote::WebMetadataSnapshot;
 use crate::web_remote::WebModelOption;
 use crate::web_remote::WebRateLimitView;
 use crate::web_remote::WebRemoteCommand;
+use crate::web_remote::WebResponseView;
 use crate::web_remote::WebSessionEntry;
 use crate::web_remote::effort_display_label;
 use crate::web_remote::parse_reasoning_effort;
+use crate::web_remote::response_mode::ResponseMode;
+use crate::web_remote::response_mode::ResponseSettings;
+use crate::web_remote::response_mode::ScheduledResume;
 use crate::web_remote::saved_transcript;
 use crate::web_remote::turn_plan_item;
 use codex_app_server_protocol::AskForApproval;
@@ -25,11 +29,291 @@ use codex_app_server_protocol::CommandExecutionApprovalDecision;
 use codex_app_server_protocol::FileChangeApprovalDecision;
 use codex_app_server_protocol::McpServerElicitationAction;
 use codex_app_server_protocol::ServerNotification;
+use codex_app_server_protocol::ThreadGoalStatus;
+use codex_app_server_protocol::ThreadSettingsUpdateParams;
 use codex_protocol::ThreadId;
+use codex_protocol::openai_models::ReasoningEffort;
 use codex_protocol::request_permissions::PermissionGrantScope;
 use codex_protocol::request_permissions::RequestPermissionsResponse;
 
 impl App {
+    fn web_response_effort(&self, model: &str, mode: ResponseMode) -> Option<ReasoningEffort> {
+        let preset = self
+            .model_catalog
+            .models()
+            .iter()
+            .find(|preset| preset.model == model)?;
+        mode.effort_for(
+            &preset.supported_reasoning_efforts,
+            &preset.default_reasoning_effort,
+        )
+    }
+
+    pub(super) fn web_model_change_effort(&self, model: &str) -> Option<ReasoningEffort> {
+        let thread_id = self.chat_widget.thread_id()?;
+        if self.app_server_target.uses_remote_workspace() || self.chat_widget.is_plan_mode() {
+            return None;
+        }
+        self.web_response_effort(model, self.web_response_settings(thread_id).mode)
+    }
+
+    pub(super) async fn apply_web_response_mode(
+        &mut self,
+        app_server: &mut AppServerSession,
+        thread_id: ThreadId,
+        mode: ResponseMode,
+    ) {
+        if self.chat_widget.thread_id() != Some(thread_id)
+            || self.app_server_target.uses_remote_workspace()
+        {
+            return;
+        }
+        let mut settings = self.web_response_settings(thread_id);
+        settings.mode = mode;
+        if mode != ResponseMode::LongRun {
+            settings.scheduled_resume = None;
+        }
+        let effort = self.web_response_effort(self.chat_widget.current_model(), mode);
+        let plan_mode = self.chat_widget.is_plan_mode();
+        let mut params = ThreadSettingsUpdateParams {
+            thread_id: thread_id.to_string(),
+            codey_response_mode: Some(mode.as_str().to_string()),
+            ..Default::default()
+        };
+        if !plan_mode && let Some(effort) = &effort {
+            params.effort = Some(effort.clone());
+            params.collaboration_mode =
+                Some(self.chat_widget.current_collaboration_mode().with_updates(
+                    /*model*/ None,
+                    Some(Some(effort.clone())),
+                    /*developer_instructions*/ None,
+                ));
+        }
+        if self.send_thread_settings_update(app_server, params).await {
+            self.save_web_response_settings(thread_id, &settings);
+            if let Some(effort) = effort {
+                self.chat_widget.set_reasoning_effort(Some(effort));
+            }
+            if mode != ResponseMode::LongRun {
+                self.web_remote.cancel_usage_resume(thread_id);
+            } else if let Some(goal) = self.chat_widget.current_goal() {
+                self.reconcile_web_usage_resume(goal);
+            }
+        }
+        self.sync_web_remote_metadata();
+    }
+
+    fn web_response_settings(&self, thread_id: ThreadId) -> ResponseSettings {
+        ResponseSettings::load(self.config.codex_home.as_path(), thread_id).unwrap_or_default()
+    }
+
+    pub(super) async fn restore_web_response_mode(&self) {
+        if self.app_server_target.uses_remote_workspace() {
+            return;
+        }
+        let (Some(thread_id), Some(path)) = (
+            self.chat_widget.thread_id(),
+            self.chat_widget.rollout_path(),
+        ) else {
+            return;
+        };
+        if !self
+            .web_remote
+            .begin_response_mode_restore(thread_id, &path)
+        {
+            return;
+        }
+        let home = self.config.codex_home.as_path();
+        match ResponseMode::read_rollout(home, path, thread_id).await {
+            Ok(Some(mode)) => {
+                let current = ResponseSettings::load(home, thread_id);
+                if current
+                    .as_ref()
+                    .is_none_or(|settings| settings.mode != mode)
+                {
+                    let mut settings = current.unwrap_or_default();
+                    settings.mode = mode;
+                    self.save_web_response_settings(thread_id, &settings);
+                }
+            }
+            Ok(None) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(%thread_id, %error, "Unable to restore the response mode from the rollout")
+            }
+        }
+    }
+
+    fn save_web_response_settings(&self, thread_id: ThreadId, settings: &ResponseSettings) -> bool {
+        if let Err(error) = settings.save(self.config.codex_home.as_path(), thread_id) {
+            tracing::warn!(%thread_id, %error, "Unable to save response settings");
+            self.web_remote
+                .record_info("Could not save conversation settings.".to_string());
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn cancel_pending_web_resume(&self, thread_id: ThreadId) {
+        self.web_remote.cancel_usage_resume(thread_id);
+        let mut settings = self.web_response_settings(thread_id);
+        if settings.scheduled_resume.take().is_some() {
+            self.save_web_response_settings(thread_id, &settings);
+        }
+    }
+
+    pub(super) fn persist_web_checklist(
+        &self,
+        thread_id: ThreadId,
+        notification: &ServerNotification,
+    ) {
+        if self.app_server_target.uses_remote_workspace() {
+            return;
+        }
+        if let ServerNotification::TurnPlanUpdated(plan) = notification {
+            let mut settings = self.web_response_settings(thread_id);
+            if settings.mode == ResponseMode::LongRun {
+                settings.plan = Some(plan.clone());
+                self.save_web_response_settings(thread_id, &settings);
+            }
+        }
+    }
+
+    pub(super) fn reconcile_web_usage_resume(
+        &self,
+        goal: &codex_app_server_protocol::ThreadGoal,
+    ) -> bool {
+        let Some(thread_id) = self.chat_widget.thread_id() else {
+            return false;
+        };
+        if self.app_server_target.uses_remote_workspace()
+            || goal.thread_id != thread_id.to_string()
+            || self.chat_widget.has_misalignment_policy_violation()
+        {
+            return false;
+        }
+        let mut settings = self.web_response_settings(thread_id);
+        if settings.mode != ResponseMode::LongRun || !settings.resume_after_reset {
+            return false;
+        }
+        if goal.status != ThreadGoalStatus::UsageLimited {
+            if settings.scheduled_resume.take().is_some() {
+                self.save_web_response_settings(thread_id, &settings);
+                self.web_remote.cancel_usage_resume(thread_id);
+            }
+            return false;
+        }
+        let now = chrono::Utc::now().timestamp();
+        let resets_at = self
+            .chat_widget
+            .primary_rate_limit_snapshot()
+            .and_then(|snapshot| {
+                [snapshot.primary.as_ref(), snapshot.secondary.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .filter(|window| window.used_percent >= 100.0)
+                    .filter_map(|window| window.resets_at_unix)
+                    .filter(|&reset_at| {
+                        reset_at > now && Some(reset_at) > settings.last_attempted_reset
+                    })
+                    .max()
+            });
+        let pending = settings
+            .scheduled_resume
+            .as_ref()
+            .filter(|pending| pending.matches(goal));
+        let reset_at = resets_at
+            .into_iter()
+            .chain(pending.map(|pending| pending.reset_at))
+            .max();
+        let Some(reset_at) = reset_at else {
+            return false;
+        };
+        let scheduled = ScheduledResume::new(reset_at, goal);
+        if settings.scheduled_resume.as_ref() != Some(&scheduled) {
+            settings.scheduled_resume = Some(scheduled);
+            if !self.save_web_response_settings(thread_id, &settings) {
+                return false;
+            }
+        }
+        self.web_remote
+            .schedule_usage_resume(thread_id, reset_at, /*retry_delay_secs*/ 0);
+        true
+    }
+
+    pub(super) async fn resume_web_goal_after_limit(
+        &mut self,
+        app_server: &mut AppServerSession,
+        thread_id: ThreadId,
+        reset_at: i64,
+    ) {
+        if self.app_server_target.uses_remote_workspace() || app_server.uses_remote_workspace() {
+            return;
+        }
+        let mut settings = self.web_response_settings(thread_id);
+        let Some(scheduled) = settings.scheduled_resume.as_ref() else {
+            return;
+        };
+        if settings.mode != ResponseMode::LongRun
+            || !settings.resume_after_reset
+            || scheduled.reset_at != reset_at
+        {
+            return;
+        }
+        self.web_remote.cancel_usage_resume(thread_id);
+        if !self.threads.thread_event_channels.contains_key(&thread_id)
+            && self.chat_widget.thread_id() != Some(thread_id)
+        {
+            return;
+        }
+        if self.reconnect.offline
+            || chrono::Utc::now().timestamp() < reset_at
+            || self.active_turn_id_for_thread(thread_id).await.is_some()
+        {
+            self.web_remote
+                .schedule_usage_resume(thread_id, reset_at, /*retry_delay_secs*/ 30);
+            return;
+        }
+        if self.current_displayed_thread_id() == Some(thread_id)
+            && self.chat_widget.has_misalignment_policy_violation()
+        {
+            self.cancel_pending_web_resume(thread_id);
+            return;
+        }
+        let current_goal = match app_server.thread_goal_get(thread_id).await {
+            Ok(response) => response.goal,
+            Err(error) => {
+                tracing::warn!(%thread_id, %error, "Could not confirm the goal after the usage reset");
+                self.web_remote
+                    .schedule_usage_resume(thread_id, reset_at, /*retry_delay_secs*/ 60);
+                return;
+            }
+        };
+        let should_resume = current_goal
+            .as_ref()
+            .is_some_and(|goal| scheduled.matches(goal));
+        settings.scheduled_resume = None;
+        if should_resume {
+            settings.last_attempted_reset = Some(reset_at);
+        }
+        if !self.save_web_response_settings(thread_id, &settings) {
+            return;
+        }
+        if should_resume
+            && let Err(error) = app_server.resume_thread_goal_automatically(thread_id).await
+        {
+            tracing::warn!(%thread_id, %error, "Could not resume the goal after the usage reset");
+            if self.chat_widget.thread_id() == Some(thread_id) {
+                self.web_remote.record_info(
+                    "Could not resume after the usage reset. Use Resume to try again.".to_string(),
+                );
+            }
+        }
+        if self.chat_widget.thread_id() == Some(thread_id) {
+            self.sync_web_remote_metadata();
+        }
+    }
+
     fn web_remote_metadata(&self) -> WebMetadataSnapshot {
         let cwd = self.chat_widget.session_cwd().to_path_buf();
         let branch = std::fs::read_to_string(cwd.join(".git").join("HEAD"))
@@ -115,7 +399,30 @@ impl App {
             })
             .unwrap_or_default();
 
+        let response_modes_available = self.chat_widget.thread_id().is_some()
+            && !self.app_server_target.uses_remote_workspace();
+        let settings = self
+            .chat_widget
+            .thread_id()
+            .filter(|_| response_modes_available)
+            .map(|thread_id| self.web_response_settings(thread_id))
+            .unwrap_or_default();
+        let response_efforts = ResponseMode::ALL
+            .into_iter()
+            .filter(|_| response_modes_available)
+            .filter_map(|mode| {
+                let effort = self.web_response_effort(self.chat_widget.current_model(), mode)?;
+                Some((
+                    mode,
+                    WebEffortOption {
+                        id: effort.as_str().to_string(),
+                        label: effort_display_label(&effort),
+                    },
+                ))
+            })
+            .collect();
         WebMetadataSnapshot {
+            local_workspace: !self.app_server_target.uses_remote_workspace(),
             cwd,
             codex_home: self.config.codex_home.to_path_buf(),
             branch,
@@ -125,6 +432,15 @@ impl App {
             effort,
             models,
             mode: mode.to_string(),
+            response: WebResponseView {
+                response_mode: settings.mode,
+                response_modes_available,
+                response_efforts,
+                resume_after_reset: settings.resume_after_reset,
+                resume_at: settings
+                    .scheduled_resume
+                    .map(|scheduled| scheduled.reset_at),
+            },
             persistent_available: self.chat_widget.persistent_mode_available(),
             goal: self.chat_widget.current_goal().cloned(),
             token_info: self.chat_widget.token_usage_info().cloned(),
@@ -143,12 +459,17 @@ impl App {
 
     pub(super) async fn sync_web_remote_session(&self, force: bool) {
         let thread_id = self.chat_widget.thread_id();
+        self.restore_web_response_mode().await;
+        if let Some(goal) = self.chat_widget.current_goal() {
+            self.reconcile_web_usage_resume(goal);
+        }
         if self.web_remote.running_port().is_none()
             || (!force && self.web_remote.shows_thread(thread_id))
         {
             return;
         }
-        let history = match thread_id.and_then(|id| self.threads.thread_event_channels.get(&id)) {
+        let mut history = match thread_id.and_then(|id| self.threads.thread_event_channels.get(&id))
+        {
             Some(channel) => {
                 let store = channel.store.lock().await;
                 let live = store.buffer.iter().rev().filter_map(|event| {
@@ -181,6 +502,13 @@ impl App {
             }
             None => Vec::new(),
         };
+        if !history.iter().any(|item| item["type"] == "turn_plan")
+            && let Some(thread_id) = thread_id
+            && !self.app_server_target.uses_remote_workspace()
+            && let Some(plan) = self.web_response_settings(thread_id).plan
+        {
+            history.push(turn_plan_item(&plan));
+        }
         self.web_remote
             .sync_session(self.web_remote_metadata(), Some(history));
     }
@@ -206,7 +534,18 @@ impl App {
                         } else {
                             label
                         };
+                        use codex_app_server_protocol::ThreadStatus;
                         WebSessionEntry {
+                            status: match &thread.status {
+                                ThreadStatus::Active { active_flags }
+                                    if !active_flags.is_empty() =>
+                                {
+                                    "approval"
+                                }
+                                ThreadStatus::Active { .. } => "running",
+                                ThreadStatus::SystemError => "error",
+                                _ => "idle",
+                            },
                             id: thread.id.clone(),
                             title: title.chars().take(120).collect(),
                             branch: thread.git_info.and_then(|git| git.branch),
@@ -459,10 +798,6 @@ impl App {
             } => {
                 self.resolve_web_approval(&approval_id, option_index, decision.as_deref());
             }
-            WebClientAction::SetModel { model } => {
-                self.app_event_tx.send(AppEvent::UpdateModel(model));
-                self.sync_web_remote_metadata();
-            }
             WebClientAction::SetEffort { effort } => {
                 let parsed = parse_reasoning_effort(&effort);
                 self.app_event_tx
@@ -496,6 +831,28 @@ impl App {
                         self.app_event_tx.send(AppEvent::UpdateAskForApprovalPolicy(
                             AskForApproval::OnRequest,
                         ));
+                    }
+                }
+                self.sync_web_remote_metadata();
+            }
+            WebClientAction::SetResumeAfterReset { thread_id, enabled } => {
+                if self.chat_widget.thread_id() != Some(thread_id)
+                    || self.app_server_target.uses_remote_workspace()
+                {
+                    return;
+                }
+                let mut settings = self.web_response_settings(thread_id);
+                if settings.mode == ResponseMode::LongRun {
+                    settings.resume_after_reset = enabled;
+                    if !enabled {
+                        settings.scheduled_resume = None;
+                    }
+                    if self.save_web_response_settings(thread_id, &settings) {
+                        if !enabled {
+                            self.web_remote.cancel_usage_resume(thread_id);
+                        } else if let Some(goal) = self.chat_widget.current_goal() {
+                            self.reconcile_web_usage_resume(goal);
+                        }
                     }
                 }
                 self.sync_web_remote_metadata();
@@ -588,7 +945,9 @@ impl App {
             }
             WebClientAction::ListSessions
             | WebClientAction::OpenSession { .. }
-            | WebClientAction::NewSession => {}
+            | WebClientAction::NewSession
+            | WebClientAction::SetResponseMode { .. }
+            | WebClientAction::SetModel { .. } => {}
         }
     }
 

@@ -71,6 +71,16 @@ impl App {
             AppEvent::WebRemoteClientAction(WebClientAction::NewSession) => {
                 Box::pin(self.new_web_remote_session(tui, app_server)).await;
             }
+            AppEvent::WebRemoteClientAction(WebClientAction::SetResponseMode { thread_id, mode }) => {
+                Box::pin(self.apply_web_response_mode(app_server, thread_id, mode)).await;
+            }
+            AppEvent::WebRemoteClientAction(WebClientAction::SetModel { model }) => {
+                let effort = self.web_model_change_effort(&model);
+                Box::pin(self.update_active_model(app_server, model, effort)).await;
+            }
+            AppEvent::WebResumeAfterLimit { thread_id, reset_at } => {
+                Box::pin(self.resume_web_goal_after_limit(app_server, thread_id, reset_at)).await;
+            }
             AppEvent::ChooseNewSessionCheckout { name }
             | AppEvent::NewSession { name }
             | AppEvent::NewSessionInCurrentWorktree { name } => {
@@ -1321,23 +1331,7 @@ impl App {
                     .await;
             }
             AppEvent::UpdateModel(model) => {
-                if self
-                    .active_thread_model_setting_update_params(model.clone())
-                    .is_some_and(|params| params.permissions.is_some())
-                    && self.reject_pending_permission_change()
-                {
-                    return Ok(AppRunControl::Continue);
-                }
-                let model_changed = self.chat_widget.current_model() != model
-                    || self.chat_widget.current_collaboration_mode().model() != model;
-                if model_changed {
-                    self.chat_widget.set_model(&model);
-                    self.sync_active_thread_model_setting(app_server, model, /*effort*/ None)
-                        .await;
-                    self.sync_active_thread_service_tier_to_cached_session()
-                        .await;
-                    self.sync_web_remote_metadata();
-                }
+                Box::pin(self.update_active_model(app_server, model, /*effort*/ None)).await;
             }
             AppEvent::ApplyModelSelection { model, effort } => {
                 if app_server.thread_params_mode().settings_owner()

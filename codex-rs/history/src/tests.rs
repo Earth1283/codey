@@ -178,6 +178,7 @@ fn latest_thread_settings_preserve_owned_updates_and_clears() -> Result<()> {
         RolloutItem::EventMsg(EventMsg::ThreadSettingsApplied(
             codex_protocol::protocol::ThreadSettingsAppliedEvent {
                 thread_id,
+                codey_response_mode: None,
                 thread_settings,
             },
         ))
@@ -239,6 +240,7 @@ fn latest_disabled_plugin_ids_falls_back_only_to_latest_turn_context() -> Result
 
     history.push(RolloutItem::EventMsg(EventMsg::ThreadSettingsApplied(
         codex_protocol::protocol::ThreadSettingsAppliedEvent {
+            codey_response_mode: None,
             thread_id: Some(ThreadId::new()),
             thread_settings: thread_settings_snapshot(Vec::new())?,
         },

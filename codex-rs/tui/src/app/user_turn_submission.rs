@@ -8,6 +8,7 @@ use crate::app_server_session::UnsupportedLegacyPermissionProfile;
 use crate::app_server_session::user_message_submission::TurnStartSettings;
 use crate::app_server_session::user_message_submission::UserMessageAdmission;
 use crate::app_server_session::user_message_submission::UserMessageSubmissionFailure;
+use crate::web_remote::response_mode::ResponseSettings;
 
 pub(super) async fn try_submit_user_turn(
     app: &mut App,
@@ -32,6 +33,9 @@ pub(super) async fn try_submit_user_turn(
             cloud_submission,
             CloudSubmissionIntent::StartOrSteer | CloudSubmissionIntent::StartIfIdle
         );
+    if is_user_prompt && app.chat_widget.thread_id() == Some(thread_id) {
+        app.restore_web_response_mode().await;
+    }
     if is_user_prompt
         && app.root_thread_id() == Some(thread_id)
         && app.active_thread_id() == Some(thread_id)
@@ -265,6 +269,7 @@ fn turn_start_settings(
     settings_supported: bool,
 ) -> TurnStartSettings {
     let AppCommand::UserTurn {
+        turn_trigger,
         approval_policy,
         approvals_reviewer,
         active_permission_profile,
@@ -354,6 +359,11 @@ fn turn_start_settings(
         explicit_profile.and_then(RuntimePermissionProfileOverride::turn_permission_profile),
     );
     TurnStartSettings {
+        additional_context: (*turn_trigger == "user"
+            && !app.app_server_target.uses_remote_workspace())
+        .then(|| ResponseSettings::load(app.config.codex_home.as_path(), thread_id))
+        .flatten()
+        .and_then(|settings| settings.turn_context()),
         approval_policy: turn_approval_policy,
         approvals_reviewer: turn_approvals_reviewer,
         permissions: permissions_override,

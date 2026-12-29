@@ -764,6 +764,7 @@ mod tests {
 
         let mut item = RolloutItem::EventMsg(EventMsg::ThreadSettingsApplied(
             ThreadSettingsAppliedEvent {
+                codey_response_mode: None,
                 thread_id: None,
                 thread_settings: ThreadSettingsSnapshot {
                     spawn_environment_ids: None,

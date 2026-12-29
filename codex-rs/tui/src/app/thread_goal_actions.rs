@@ -119,6 +119,9 @@ impl App {
         let Some(goal) = response.goal else {
             return;
         };
+        if self.reconcile_web_usage_resume(&goal) {
+            return;
+        }
         if matches!(
             goal.status,
             ThreadGoalStatus::Paused | ThreadGoalStatus::Blocked | ThreadGoalStatus::UsageLimited

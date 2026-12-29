@@ -2591,6 +2591,9 @@ impl AppServerSession {
         output_schema: Option<serde_json::Value>,
         cyber_access_program: Option<codex_app_server_protocol::CyberAccessProgram>,
         cloud_selection: Option<&user_message_submission::CloudTurnSettings>,
+        additional_context: Option<
+            HashMap<String, codex_app_server_protocol::AdditionalContextEntry>,
+        >,
     ) -> Result<TurnStartResponse> {
         let mut params = TurnStartParams {
             thread_id: thread_id.to_string(),
@@ -2599,6 +2602,7 @@ impl AppServerSession {
             input: items,
             output_schema,
             cyber_access_program,
+            additional_context,
             ..TurnStartParams::default()
         };
         if self.thread_params_mode.settings_owner() == ThreadSettingsOwner::Client {
@@ -2798,18 +2802,36 @@ impl AppServerSession {
         status: Option<ThreadGoalStatus>,
         token_budget: Option<Option<i64>>,
     ) -> Result<ThreadGoalSetResponse> {
+        self.set_thread_goal(ThreadGoalSetParams {
+            origin: Some(codex_app_server_protocol::ThreadGoalMutationOrigin::User),
+            thread_id: thread_id.to_string(),
+            objective,
+            status,
+            token_budget,
+        })
+        .await
+    }
+
+    pub(crate) async fn resume_thread_goal_automatically(
+        &mut self,
+        thread_id: ThreadId,
+    ) -> Result<ThreadGoalSetResponse> {
+        self.set_thread_goal(ThreadGoalSetParams {
+            origin: Some(codex_app_server_protocol::ThreadGoalMutationOrigin::Automatic),
+            thread_id: thread_id.to_string(),
+            status: Some(ThreadGoalStatus::Active),
+            ..Default::default()
+        })
+        .await
+    }
+
+    async fn set_thread_goal(
+        &mut self,
+        params: ThreadGoalSetParams,
+    ) -> Result<ThreadGoalSetResponse> {
         let request_id = self.next_request_id();
         self.request_handle
-            .request_typed(ClientRequest::ThreadGoalSet {
-                request_id,
-                params: ThreadGoalSetParams {
-                    origin: Some(codex_app_server_protocol::ThreadGoalMutationOrigin::User),
-                    thread_id: thread_id.to_string(),
-                    objective,
-                    status,
-                    token_budget,
-                },
-            })
+            .request_typed(ClientRequest::ThreadGoalSet { request_id, params })
             .await
             .wrap_err("thread/goal/set failed in TUI")
     }
@@ -4806,6 +4828,7 @@ mod tests {
                 Some(output_schema.clone()),
                 Some(CyberAccessProgram::DaybreakBlue.into()),
                 /*cloud_selection*/ None,
+                /*additional_context*/ None,
             ),
             async {
                 let command = commands.recv().await.expect("cloud turn start");

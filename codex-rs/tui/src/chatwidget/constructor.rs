@@ -275,6 +275,7 @@ impl ChatWidget {
             pending_image_paste: None,
             suppress_image_paste_until: Instant::now(),
             copy_last_response_binding,
+            activity: Default::default(),
             running_commands: HashMap::new(),
             collab_agent_metadata: Arc::default(),
             pending_collab_spawn_requests: HashMap::new(),

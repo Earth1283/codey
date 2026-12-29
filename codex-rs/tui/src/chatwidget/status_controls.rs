@@ -304,6 +304,7 @@ impl ChatWidget {
         }
         self.request_thread_usage_for_status(&report);
         let view = super::status_view::StatusView::new(
+            self.activity.clone(),
             report,
             self.app_event_tx.clone(),
             self.bottom_pane.list_keymap(),

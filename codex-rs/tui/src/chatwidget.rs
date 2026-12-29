@@ -265,6 +265,7 @@ mod dynamic_activity;
 mod empty_state_policy;
 pub(crate) use self::connectors::ConnectorScopeGeneration;
 use self::connectors::ConnectorsState;
+mod activity;
 mod exec_state;
 use self::exec_state::RunningCommand;
 use self::exec_state::UnifiedExecProcessSummary;
@@ -680,6 +681,7 @@ pub(crate) struct ChatWidget {
     /// Legacy terminals report auto-repeat as new presses; suppress the burst after a slow paste.
     suppress_image_paste_until: Instant,
     copy_last_response_binding: Vec<KeyBinding>,
+    activity: activity::Activity,
     running_commands: HashMap<String, RunningCommand>,
     pub(crate) collab_agent_metadata: Arc<HashMap<ThreadId, AgentMetadata>>,
     pending_collab_spawn_requests: HashMap<String, multi_agents::SpawnRequestSummary>,

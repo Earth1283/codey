@@ -40,6 +40,8 @@ pub(crate) struct TurnStartSettings {
     pub(crate) approval_policy: Option<AskForApproval>,
     pub(crate) approvals_reviewer: Option<ApprovalsReviewer>,
     pub(crate) permissions: TurnPermissionsOverride,
+    pub(crate) additional_context:
+        Option<HashMap<String, codex_app_server_protocol::AdditionalContextEntry>>,
 }
 
 pub(crate) enum UserMessageAdmission {
@@ -353,6 +355,7 @@ impl AppServerSession {
             final_output_json_schema.clone(),
             program.map(Into::into),
             selection.as_ref(),
+            settings.additional_context,
         )
         .await
         .map(|response| {

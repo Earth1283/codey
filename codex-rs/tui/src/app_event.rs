@@ -387,6 +387,10 @@ pub(crate) enum AppEvent {
     WebRemote(crate::web_remote::WebRemoteCommand),
     WebRemoteStarted,
     WebRemoteClientAction(crate::web_remote::WebClientAction),
+    WebResumeAfterLimit {
+        thread_id: ThreadId,
+        reset_at: i64,
+    },
     ReadContextUsage {
         from_web: bool,
     },

@@ -2591,6 +2591,10 @@ pub struct ThreadSettingsAppliedEvent {
     #[ts(optional)]
     pub thread_id: Option<ThreadId>,
     pub thread_settings: ThreadSettingsSnapshot,
+    /// Optional Codey client preference. Other clients can read the checkpoint without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub codey_response_mode: Option<String>,
 }
 
 /// A child with a spawn override keeps the ordinary tier for its descendants.

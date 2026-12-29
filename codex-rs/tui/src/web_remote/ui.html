@@ -1034,7 +1034,27 @@
     color: var(--amber-fg);
   }
 
+  .goal-status-badge svg,
+  .goal-bar-left:has(.goal-status-badge.complete) > .status-dot {
+    display: none;
+  }
+
+  .goal-status-badge.complete svg {
+    display: block;
+    color: var(--green-dot);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .goal-status-badge.complete svg {
+      animation: pop-in 180ms var(--ease-spring);
+    }
+  }
+
   .goal-status-badge.complete {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding-left: 4px;
     background: var(--green-bg);
     color: var(--green-fg);
   }
@@ -1062,6 +1082,12 @@
     flex-shrink: 0;
   }
 
+  @media (max-width: 540px) {
+    .goal-bar-content { flex-direction: column; align-items: stretch; gap: 6px; }
+    .goal-bar-actions { align-self: flex-end; }
+    .goal-usage { max-width: 37%; overflow: hidden; text-overflow: ellipsis; }
+  }
+
   .goal-action-btn {
     height: 24px;
     padding: 0 9px;
@@ -1076,6 +1102,11 @@
       color 130ms ease,
       border-color 130ms ease,
       transform 180ms var(--ease-spring);
+  }
+
+  .goal-action-btn[aria-pressed="true"] {
+    color: var(--green-fg);
+    background: var(--green-bg);
   }
 
   .goal-action-btn:hover {
@@ -1096,33 +1127,45 @@
   }
 
   /* Goal Popover & Persistent Mode Toggle */
-  .goal-popover {
-    min-width: 288px;
-    padding: 10px;
+  .menu-popover.goal-popover {
+    width: min(352px, calc(100vw - 24px));
+    min-width: 0;
+    max-height: var(--goal-menu-height, calc(100dvh - 24px));
+    overflow-y: auto;
+    padding: 15px;
   }
 
   .goal-form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 2px 2px 4px;
+    gap: 10px;
+  }
+
+  .goal-field-label {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
   }
 
   .goal-input {
     width: 100%;
-    height: 32px;
-    padding: 0 9px;
-    border-radius: var(--radius-sm);
+    min-height: 76px;
+    padding: 9px 11px;
+    border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--canvas);
     color: var(--text);
-    font-size: 12.5px;
+    font-size: 13px;
+    line-height: 1.45;
     outline: none;
+    resize: vertical;
     transition: border-color 140ms ease;
   }
 
   .goal-input:focus {
-    border-color: var(--text);
+    border-color: color-mix(in srgb, var(--blue-fg) 60%, var(--border));
+    outline: 2px solid color-mix(in srgb, var(--blue-fg) 22%, transparent);
+    outline-offset: 1px;
   }
 
   .goal-input::placeholder {
@@ -1132,8 +1175,12 @@
   .goal-form-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 7px;
   }
+
+  .goal-form-row button { min-height: 30px; flex: 0 0 auto; white-space: nowrap; }
+  .goal-persistent { margin-top: 13px; border-top: 1px solid var(--border); padding-top: 9px; }
 
   .persistent-row {
     width: 100%;
@@ -1141,7 +1188,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 7px 6px;
+    padding: 6px 2px;
     border-radius: var(--radius-sm);
     text-align: left;
     transition: background-color 120ms ease;
@@ -1356,17 +1403,20 @@
 
   /* Empty State */
   .empty-state {
-    min-height: 54vh;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: 24px 0;
+    --welcome-inset: clamp(8px, 3.1vw, 48px);
+    display: grid;
+    align-content: start;
+    padding: clamp(12px, 3.5vh, 36px) var(--welcome-inset) 36px;
   }
 
+  .empty-state[hidden], .empty-meta[hidden] { display: none; }
+
   .empty-title {
-    font-size: 26px;
-    font-weight: 500;
-    letter-spacing: -0.025em;
+    font-size: clamp(23px, 2.2vw, 30px);
+    font-weight: 540;
+    line-height: 1.2;
+    text-wrap: balance;
+    letter-spacing: -0.035em;
     color: var(--text);
     margin: 0 0 6px;
     animation: item-enter 340ms var(--ease-out) both;
@@ -1381,6 +1431,8 @@
     margin: 0;
     animation: item-enter 340ms var(--ease-out) 45ms both;
   }
+
+  .empty-meta .code-text { overflow-wrap: anywhere; }
 
   .empty-rate-limits {
     display: grid;
@@ -1399,7 +1451,7 @@
 
   .empty-rate-percent {
     color: var(--blue-fg);
-    font-size: 22px;
+    font-size: 24px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
@@ -1413,6 +1465,24 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+
+  .welcome-response {
+    width: min(100%, 450px);
+    justify-self: center;
+    margin-top: clamp(38px, 8.3vh, 94px);
+  }
+
+  .welcome-response .response-setup {
+    justify-items: center;
+    padding: 0;
+    gap: 9px;
+    animation: item-enter 380ms var(--ease-out) both;
+  }
+
+  .welcome-response .response-pill { width: min(100%, 425px); }
+  .welcome-response .response-segment { height: 39px; font-size: 12.5px; }
+  .welcome-response .response-explanations { text-align: center; font-size: 12px; }
+  .welcome-response .long-run-options { margin-top: -9px; }
 
   .suggestion-list {
     display: flex;
@@ -2148,6 +2218,216 @@
     color: var(--text-tertiary);
   }
 
+  .response-setup {
+    display: grid;
+    justify-items: start;
+    gap: 5px;
+    min-width: 0;
+    padding: 4px 2px 3px;
+  }
+
+  .response-setup[hidden] { display: none; }
+
+  .response-pill {
+    --response-wide-segment: 50%;
+    --response-narrow-segment: 25%;
+    --response-tint: var(--green-fg);
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: min(100%, 402px);
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    background: var(--canvas);
+    overflow: hidden;
+    touch-action: pan-y;
+    user-select: none;
+    transition: border-color 170ms ease, box-shadow 170ms ease;
+  }
+
+  .response-pill[data-preview="simple"] { --response-tint: var(--blue-fg); }
+  .response-pill[data-preview="long_run"] { --response-tint: var(--amber-fg); }
+
+  .response-pill:focus-within, .response-pill.dragging {
+    border-color: color-mix(in srgb, var(--response-tint) 45%, var(--border));
+  }
+
+  .response-thumb {
+    position: absolute;
+    z-index: -1;
+    inset: 3px auto 3px 3px;
+    width: var(--response-thumb-width, calc((100% - 6px) / 3));
+    transform: translateX(var(--response-thumb-x, 100%));
+    transition: transform 310ms cubic-bezier(.24, .84, .26, 1.13), width 280ms var(--ease-snappy);
+    pointer-events: none;
+  }
+
+  .response-thumb::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid color-mix(in srgb, var(--response-tint) 23%, var(--border));
+    border-radius: 100px;
+    background: color-mix(in srgb, var(--response-tint) 10%, var(--surface));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 68%, transparent), 0 1px 2px #0001;
+    transition: background-color 230ms ease, border-color 230ms ease, transform 240ms var(--ease-spring);
+  }
+
+  .response-pill:active .response-thumb::before { transform: scale(.97, .91); }
+  .response-pill.dragging .response-thumb { transition: none; }
+  .response-pill.dragging .response-thumb::before { transform: scale(1.025, .91); }
+  .response-pill.dragging .response-segment { cursor: grabbing; }
+  .response-pill.snap .response-thumb { transition: none; }
+
+  .response-segment {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    height: 31px;
+    padding: 0 4px;
+    border-radius: 100px;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-weight: 580;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 160ms ease, transform 210ms var(--ease-spring);
+  }
+
+  .response-segment:hover, .response-segment.preview { color: var(--text); }
+  .response-segment:focus-visible { outline-offset: -2px; }
+  .response-segment:active { transform: scale(.96); }
+  .response-segment svg { flex: none; opacity: .65; transition: opacity 160ms ease, color 200ms ease; }
+  .response-segment.preview svg { color: var(--response-tint); opacity: 1; animation: response-icon 310ms var(--ease-out) both; }
+
+  @keyframes response-icon {
+    0% { transform: translateY(2px) scale(.80) rotate(-9deg); }
+    63% { transform: translateY(-1px) scale(1.10) rotate(3deg); }
+    100% { transform: none; }
+  }
+
+  .response-explanations {
+    display: grid;
+    padding-inline: 3px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+  }
+
+  .response-explanations p {
+    grid-area: 1 / 1;
+    margin: 0;
+    opacity: 0;
+    filter: blur(2px);
+    transform: translateX(calc(-5px * var(--response-direction, 1)));
+    transition: opacity 145ms ease, filter 145ms ease, transform 220ms var(--ease-out);
+    pointer-events: none;
+  }
+
+  .response-explanations p.preview {
+    opacity: 1;
+    filter: none;
+    transform: translateX(0);
+    transition-duration: 210ms, 220ms, 270ms;
+    pointer-events: auto;
+  }
+
+  .ribbon-response-slot { flex: none; }
+  .ribbon-response-slot:empty { display: none; }
+
+  .response-pill[data-docked] {
+    width: 154px;
+    padding: 2px;
+    grid-template-columns: var(--response-columns, 25% 50% 25%);
+    transition: border-color 170ms ease, grid-template-columns 280ms var(--ease-snappy);
+  }
+
+  .response-pill[data-docked] .response-thumb { inset: 2px auto 2px 2px; }
+  .response-pill[data-docked] .response-segment { height: 22px; gap: 4px; padding: 0 2px; font-size: 11px; }
+  .response-pill[data-docked] .response-full-label { display: none; }
+  .response-pill[data-docked] .response-short-label {
+    display: inline;
+    max-width: 0;
+    margin-left: -4px;
+    opacity: 0;
+    overflow: hidden;
+    transform: translateX(-3px);
+    transition: max-width 240ms var(--ease-snappy), margin 240ms var(--ease-snappy), opacity 140ms ease, transform 220ms var(--ease-out);
+  }
+  .response-pill[data-docked] .response-segment[aria-checked="true"] .response-short-label {
+    max-width: 52px;
+    margin-left: 0;
+    opacity: 1;
+    transform: none;
+    transition-delay: 0ms, 0ms, 70ms, 55ms;
+  }
+  .response-pill[data-docked].snap { transition: none; }
+  .response-pill[hidden] { display: none; }
+
+  .response-pill.docking .response-segment[aria-checked="true"] .response-short-label {
+    animation: ribbon-label-in 260ms var(--ease-out) 100ms both;
+  }
+
+  @keyframes ribbon-label-in {
+    from { opacity: 0; transform: translateY(3px) scale(.94); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @media (max-width: 620px) {
+    .response-pill[data-docked] {
+      --response-wide-segment: 33.333333%;
+      --response-narrow-segment: 33.333333%;
+      width: 75px;
+    }
+    .response-pill[data-docked] .response-short-label { display: none; }
+  }
+
+  @media (max-width: 390px) {
+    .top-header:has(.ribbon-response-slot:not(:empty)) { padding-inline: 8px; gap: 4px; }
+    .header-right:has(.ribbon-response-slot:not(:empty)) { gap: 4px; }
+    .header-right:has(.ribbon-response-slot:not(:empty)) .header-chip { padding-inline: 6px; }
+  }
+
+  .response-effort {
+    margin-inline-end: 7px;
+    color: var(--text);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .long-run-options {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: -5px;
+    padding-inline: 3px;
+    opacity: 0;
+    transition: grid-template-rows 280ms var(--ease-snappy), opacity 180ms ease;
+  }
+
+  .long-run-options.visible { grid-template-rows: 1fr; opacity: 1; }
+  .long-run-options > div { min-height: 0; overflow: hidden; }
+  .long-run-options label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-top: 5px;
+    color: var(--text);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .long-run-options input { margin: 2px; accent-color: var(--amber-fg); }
+  .long-run-options input:focus-visible { outline-offset: -1px; }
+  .response-short-label { display: none; }
+
+  @media (max-width: 460px) {
+    .response-full-label { display: none; }
+    .response-short-label { display: inline; }
+  }
+
   .composer-bar {
     display: flex;
     align-items: center;
@@ -2619,6 +2899,15 @@
     color: var(--blue-fg);
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+  img.remote-preview {
+    display: block;
+    max-width: 100%;
+    max-height: 60dvh;
+    object-fit: contain;
+    margin: 8px 0;
+    border-radius: 6px;
+    cursor: zoom-in;
   }
   .plan-markdown code {
     font-family: var(--font-mono);
@@ -4395,6 +4684,8 @@
     accent-color: var(--text-secondary);
   }
   .attachment-error { color: var(--red-fg); }
+/* workspace.css */
+/* workspace_palette.css */
 </style>
 </head>
 <body>
@@ -4413,6 +4704,14 @@
   <h2 id="contextTitle">Context usage</h2>
   <pre id="contextReport"></pre>
   <form method="dialog"><button type="submit">Close</button></form>
+</dialog>
+<dialog class="remote-dialog" id="workspaceDialog" aria-labelledby="workspaceTitle">
+  <header class="desk-row">
+    <button id="workspaceBack" aria-label="All commands">←</button>
+    <h2 id="workspaceTitle">Commands</h2>
+    <button id="workspaceClose" aria-label="Close">×</button>
+  </header>
+  <div id="workspaceBody"></div>
 </dialog>
 <div class="app-shell" id="appShell">
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
@@ -4438,6 +4737,11 @@
         <span>New session</span>
         <kbd class="kbd-hint" id="newSessionKbd">⌥N</kbd>
       </button>
+      <div class="workspace-links">
+        <button id="activityButton">Activity</button>
+        <button id="inboxButton">Inbox</button>
+        <button id="commandsButton" title="Command palette (Alt K)">Commands</button>
+      </div>
     </div>
 
     <nav class="sidebar-sessions" id="sessionList"></nav>
@@ -4445,8 +4749,10 @@
     <div class="sidebar-footer">
       <div class="host-meta">
         <div class="host-line">
-          <span class="status-dot connected" id="sidebarHostDot"></span>
-          <span id="sidebarHostLabel">Local host</span>
+          <button class="status-pill connected" id="connectionPill" type="button" title="Reconnect web remote">
+          <span class="status-dot connected" id="connectionDot"></span>
+          <span id="connectionLabel">Connected</span>
+        </button>
           <span class="host-addr" id="sidebarHostAddr">0.0.0.0:9000</span>
         </div>
         <div class="host-cwd"></div>
@@ -4506,10 +4812,7 @@
       </div>
 
       <div class="header-right">
-        <button class="status-pill connected" id="connectionPill" type="button" title="Reconnect web remote">
-          <span class="status-dot connected" id="connectionDot"></span>
-          <span id="connectionLabel">Connected</span>
-        </button>
+        <div class="ribbon-response-slot" id="ribbonResponseSlot"></div>
 
         <button class="header-chip" id="plansToggleBtn" type="button" title="Open plan files (⌥P)">
           <span>Plans</span>
@@ -4588,12 +4891,18 @@
       </div>
     </div>
 
-    <div class="goal-bar" id="goalBar" aria-label="Active goal">
+    <div class="goal-bar" id="goalBar" aria-label="Goal">
       <div class="goal-bar-inner">
         <div class="goal-bar-content">
           <div class="goal-bar-left">
             <span class="status-dot idle" id="goalBarDot"></span>
-            <span class="goal-status-badge" id="goalBarBadge">Active</span>
+            <span class="goal-status-badge" id="goalBarBadge">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.5" />
+                <path d="m5 8 2 2 4-4" />
+              </svg>
+              <span id="goalBarLabel">Active</span>
+            </span>
             <span class="goal-objective" id="goalBarObjective"></span>
             <span class="goal-usage" id="goalBarUsage"></span>
           </div>
@@ -4603,6 +4912,26 @@
     </div>
 
     <div class="transcript-scroll" id="transcriptScroll">
+      <div class="empty-state" id="welcomePane" hidden>
+        <div>
+          <h1 class="empty-title">What should Codey work on?</h1>
+          <p class="empty-meta" id="welcomeCwdLine" hidden><span class="code-text" id="welcomeCwd"></span></p>
+          <ul class="empty-rate-limits" id="emptyRateLimits" role="list" aria-label="Rate limits"></ul>
+        </div>
+        <div class="welcome-response">
+          <div class="response-setup" id="responseSetup" hidden>
+            <div class="response-pill" id="responsePill" role="radiogroup" aria-label="Response mode" data-preview="agentic">
+              <span class="response-thumb" aria-hidden="true"></span>
+            </div>
+            <div class="response-explanations" id="responseExplanations"></div>
+            <div class="long-run-options" id="longRunOptions" inert>
+              <div>
+                <label><input type="checkbox" id="resumeAfterReset" /> Automatically continue after a usage reset</label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="transcript-inner" id="transcript"></div>
     </div>
 
@@ -4699,13 +5028,32 @@
               </div>
 
               <div class="menu-wrap">
-                <button class="composer-pill" id="goalBtn" type="button" aria-expanded="false">
+                <button class="composer-pill" id="goalBtn" type="button" aria-expanded="false" aria-controls="goalMenu">
                   <span id="goalBtnLabel">Goal</span>
                   <svg class="pill-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M4.5 6.5 8 10l3.5-3.5" />
                   </svg>
                 </button>
-                <div class="menu-popover goal-popover" id="goalMenu"></div>
+                <div class="menu-popover goal-popover" id="goalMenu" role="dialog" aria-label="Goal settings">
+                  <form class="goal-form" id="goalForm">
+                    <label class="goal-field-label" for="goalObjectiveInput">Goal</label>
+                    <textarea class="goal-input" id="goalObjectiveInput" rows="3" placeholder="Describe the goal"></textarea>
+                    <div class="goal-form-row">
+                      <button class="btn-primary" type="submit" id="saveGoalBtn">Set goal</button>
+                      <button class="goal-action-btn" type="button" id="goalContinueBtn" data-goal-menu-act="resume" hidden>Resume</button>
+                      <button class="goal-action-btn danger" type="button" id="goalClearBtn" data-goal-menu-act="clear" hidden>Clear</button>
+                    </div>
+                  </form>
+                  <div class="goal-persistent" id="goalPersistent" hidden>
+                    <button class="persistent-row" type="button" id="persistentToggleBtn" aria-pressed="false">
+                      <span class="persistent-meta">
+                        <span class="persistent-title">Persistent mode</span>
+                        <span class="persistent-desc">Keep working across turns until done</span>
+                      </span>
+                      <span class="toggle-switch" aria-hidden="true"><span class="toggle-knob"></span></span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -4922,6 +5270,12 @@
     { id: 'plan', label: 'Plan', desc: 'Read-only planning before changes' },
   ];
 
+  const RESPONSE_MODES = [
+    { id: 'simple', label: 'Simple Response', short: 'Simple', icon: 'message', desc: 'Makes the requested edits and keeps the reply brief.' },
+    { id: 'agentic', label: 'Agentic Coding', short: 'Agentic', icon: 'code', desc: 'Codey’s standard workflow for investigating, editing, and verifying changes.' },
+    { id: 'long_run', label: 'Long Run', short: 'Long Run', icon: 'repeat', desc: 'Works through multi-step goals with fewer check-ins and a saved progress checklist.' },
+  ];
+
   const EMPTY_METER = { pct: 0, used: '0', total: '200k', input: '0', cached: '0', output: '0', remaining: '200,000' };
 
   /* -------------------------------------------------------------------------
@@ -4938,6 +5292,11 @@
     model: '',
     effort: 'medium',
     mode: 'ask',
+    responseMode: 'agentic',
+    responseModesAvailable: false,
+    responseEfforts: {},
+    resumeAfterReset: false,
+    resumeAt: null,
     persistentAvailable: true,
     cwd: '',
     diffFiles: [],
@@ -4967,6 +5326,15 @@
   const sessionListEl = $('sessionList');
   const sessionNotice = $('sessionNotice');
   const planRemainder = $('planRemainder');
+  const welcomePane = $('welcomePane');
+  const welcomeCwdLine = $('welcomeCwdLine');
+  const welcomeCwd = $('welcomeCwd');
+  const responseSetup = $('responseSetup');
+  const responsePill = $('responsePill');
+  const ribbonResponseSlot = $('ribbonResponseSlot');
+  const responseExplanations = $('responseExplanations');
+  const longRunOptions = $('longRunOptions');
+  const resumeAfterReset = $('resumeAfterReset');
   const webQuestions = $('webQuestions');
   const newSessionBtn = $('newSessionBtn');
   const headerTitleEl = $('headerTitle');
@@ -4974,8 +5342,6 @@
   const connectionPill = $('connectionPill');
   const connectionDot = $('connectionDot');
   const connectionLabel = $('connectionLabel');
-  const sidebarHostDot = $('sidebarHostDot');
-  const sidebarHostLabel = $('sidebarHostLabel');
   const sidebarHostAddr = $('sidebarHostAddr');
   const reconnectBanner = $('reconnectBanner');
   const reconnectNowBtn = $('reconnectNowBtn');
@@ -5020,6 +5386,13 @@
   const goalBtn = $('goalBtn');
   const goalBtnLabel = $('goalBtnLabel');
   const goalMenu = $('goalMenu');
+  const goalForm = $('goalForm');
+  const goalObjectiveInput = $('goalObjectiveInput');
+  const saveGoalBtn = $('saveGoalBtn');
+  const goalContinueBtn = $('goalContinueBtn');
+  const goalClearBtn = $('goalClearBtn');
+  const goalPersistent = $('goalPersistent');
+  const persistentToggleBtn = $('persistentToggleBtn');
   const goalBar = $('goalBar');
   const goalBarDot = $('goalBarDot');
   const goalBarBadge = $('goalBarBadge');
@@ -5282,7 +5655,34 @@
     }).join('\n');
   }
 
+  // Parse local image links before formatting surrounding prose. Keep examples
+  // inside inline code literal, and never pass a model-supplied URL to an img.
   function renderInline(text) {
+    const tokens = /`[^`]*`|(!?)\[([^\]\n]*)\]\(sandbox:\/tmp\/([a-z0-9][a-z0-9_.-]*\.(?:png|jpe?g|gif|webp))\)/gi;
+    let html = '';
+    let start = 0;
+    for (const match of text.matchAll(tokens)) {
+      const [raw, image, alt, name] = match;
+      if (!name) continue;
+      html += renderProse(text.slice(start, match.index));
+      const href = '/api/previews/' + encodeURIComponent(name);
+      const label = escapeHtml(alt || name);
+      const content = image
+        ? '<img class="remote-preview" loading="lazy" decoding="async" src="' + href + '" alt="' + label + '">'
+        : label;
+      html += '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + content + '</a>';
+      start = match.index + raw.length;
+    }
+    return html + renderProse(text.slice(start));
+  }
+
+  document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement) || !img.classList.contains('remote-preview')) return;
+    img.parentElement.textContent = img.alt + ' (preview unavailable)';
+  }, true);
+
+  function renderProse(text) {
     let html = escapeHtml(text);
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
     html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -5847,7 +6247,7 @@
               return (
                 '<a class="session-item' + (active ? ' active' : '') + '" href="' + href + '"' + (active ? ' aria-current="page"' : '') + '>' +
                   '<div class="session-item-row">' +
-                    '<span class="status-dot ' + (active ? s.status : 'idle') + '"></span>' +
+                    '<span class="status-dot ' + (active ? s.status : (s.status || 'idle')) + '"></span>' +
                     '<span class="session-item-title">' + escapeHtml(s.title) + '</span>' +
                     (date ? '<span class="session-item-time">' + escapeHtml(date) + '</span>' : '') +
                   '</div>' +
@@ -5948,8 +6348,6 @@
     connectionPill.className = 'status-pill ' + (state.connected ? 'connected' : 'disconnected');
     connectionDot.className = 'status-dot ' + (state.connected ? 'connected' : 'disconnected');
     connectionLabel.textContent = state.connected ? 'Connected' : (pairingRequired ? 'Pairing required' : 'Reconnecting');
-    sidebarHostDot.className = 'status-dot ' + (state.connected ? 'connected' : 'disconnected');
-    sidebarHostLabel.textContent = state.connected ? 'Local host' : 'Disconnected';
     sidebarHostAddr.textContent = location.host;
     const cwdEl = document.querySelector('.host-cwd');
     if (cwdEl) {
@@ -5990,11 +6388,17 @@
       return;
     }
     const meta = goalStatusMeta(g.status);
+    const canAutoResume = meta.cls === 'usage-limited' && state.responseModesAvailable && state.responseMode === 'long_run';
+    const resumeNote = canAutoResume && state.resumeAfterReset
+      ? (state.resumeAt ? 'Resumes ' + new Intl.DateTimeFormat(undefined, {
+          month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+        }).format(new Date(state.resumeAt * 1000)) : 'Waiting for a reset time')
+      : '';
     goalBarDot.className = 'status-dot ' + meta.dot;
     goalBarBadge.className = 'goal-status-badge ' + meta.cls;
-    goalBarBadge.textContent = meta.label;
+    $('goalBarLabel').textContent = meta.label;
     goalBarObjective.textContent = g.objective || '';
-    goalBarUsage.textContent = g.usage || '';
+    goalBarUsage.textContent = resumeNote || g.usage || '';
     goalBtnLabel.textContent = 'Goal: ' + meta.label;
     goalBtn.classList.toggle('effort-persistent', meta.cls === 'active');
 
@@ -6005,11 +6409,13 @@
     } else if (statusKey === 'paused' || statusKey === 'blocked' || statusKey === 'usagelimited' || statusKey === 'usage_limited') {
       actions.push('<button class="goal-action-btn" type="button" data-goal-act="resume">Resume</button>');
     }
+    if (canAutoResume) {
+      actions.push('<button class="goal-action-btn" type="button" data-goal-act="auto-resume" aria-label="Automatically continue after a usage reset" aria-pressed="' +
+        state.resumeAfterReset + '" title="' + escapeHtml(resumeNote || 'Automatically continue after a usage reset') + '">Auto-resume</button>');
+    }
     actions.push('<button class="goal-action-btn danger" type="button" data-goal-act="clear">Clear</button>');
-    goalBarActions.innerHTML = actions.join('');
-    goalBarActions.querySelectorAll('[data-goal-act]').forEach((btn) => {
-      btn.addEventListener('click', () => sendGoalAction(btn.getAttribute('data-goal-act')));
-    });
+    const html = actions.join('');
+    if (goalBarActions.innerHTML !== html) goalBarActions.innerHTML = html;
     goalBar.classList.add('visible');
   }
 
@@ -6084,18 +6490,26 @@
   function renderPlanRemainder(session) {
     const plan = session.items.find((item) => item.type === 'turn_plan');
     const steps = plan?.steps || [];
+    const longRun = state.responseMode === 'long_run';
     const remaining = steps.filter((step) => step.status !== 'completed');
-    planRemainder.hidden = !remaining.length;
-    if (!remaining.length) {
+    const visible = longRun ? steps : remaining;
+    planRemainder.hidden = !visible.length;
+    if (!visible.length) {
       planRemainder.replaceChildren();
       return;
     }
-    const html = '<div class="turn-plan-card"><div class="turn-plan-head"><span>Remaining plan</span>' +
-      '<span class="num">' + remaining.length + ' of ' + steps.length + '</span></div>' +
-      '<div class="turn-plan-steps">' + remaining.map((step) => {
+    const title = longRun ? 'Long Run checklist' : 'Remaining plan';
+    const count = longRun ? steps.length - remaining.length : remaining.length;
+    const explanation = longRun && plan.explanation
+      ? '<p class="turn-plan-explanation">' + escapeHtml(plan.explanation) + '</p>' : '';
+    const html = '<div class="turn-plan-card"><div class="turn-plan-head"><span>' + title + '</span>' +
+      '<span class="num">' + count + ' of ' + steps.length + (longRun ? ' complete' : '') + '</span></div>' +
+      explanation + '<div class="turn-plan-steps">' + visible.map((step) => {
         const active = step.status === 'inProgress' || step.status === 'in_progress';
-        return '<div class="turn-plan-step' + (active ? ' in-progress' : '') + '">' +
-          '<span class="status-dot ' + (active ? 'running' : 'idle') + '"></span><span>' +
+        const done = step.status === 'completed';
+        const status = done ? 'Completed' : (active ? 'In progress' : 'Pending');
+        return '<div class="turn-plan-step' + (done ? ' completed' : (active ? ' in-progress' : '')) + '">' +
+          '<span class="status-dot ' + (done ? 'done' : (active ? 'running' : 'idle')) + '" role="img" aria-label="' + status + '" title="' + status + '"></span><span>' +
           escapeHtml(step.step) + '</span></div>';
       }).join('') + '</div></div>';
     if (planRemainder.innerHTML !== html) planRemainder.innerHTML = html;
@@ -6165,8 +6579,8 @@
   }
 
   function updateRateLimitCountdowns() {
+    if (welcomePane.hidden) return;
     const list = $('emptyRateLimits');
-    if (!list) return;
     const now = Date.now() + serverClockOffset;
     list.querySelectorAll('[data-rate-reset]').forEach((reset) => {
       const text = rateLimitResetText(Number(reset.dataset.rateReset), now);
@@ -6175,8 +6589,8 @@
   }
 
   function renderEmptyRateLimits() {
+    if (welcomePane.hidden) return;
     const list = $('emptyRateLimits');
-    if (!list) return;
     list.innerHTML = state.rateLimits.map((limit) => {
       const remaining = 100 - Math.min(100, Math.max(0, limit.usedPct));
       const label = escapeHtml(limit.label.toLowerCase());
@@ -6191,16 +6605,20 @@
     updateRateLimitCountdowns();
   }
 
-  function renderTranscript(staggerBase) {
+  function updateWelcomeDirectory() {
+    welcomeCwdLine.hidden = !state.cwd;
+    if (welcomeCwd.textContent !== state.cwd) welcomeCwd.textContent = state.cwd;
+  }
+
+  function renderTranscript(staggerBase, morphResponse = false) {
     const s = activeSession();
     renderPlanRemainder(s);
-    if (!s.items.length) {
-      transcriptEl.innerHTML =
-        '<div class="empty-state">' +
-          '<h1 class="empty-title">What should Codey work on?</h1>' +
-          (state.cwd ? '<p class="empty-meta"><span class="code-text">' + escapeHtml(state.cwd) + '</span></p>' : '') +
-          '<ul id="emptyRateLimits" class="empty-rate-limits" role="list" aria-label="Rate limits"></ul>' +
-        '</div>';
+    const empty = !s.items.length;
+    positionResponsePill(!empty, morphResponse);
+    welcomePane.hidden = !empty;
+    if (empty) {
+      transcriptEl.replaceChildren();
+      updateWelcomeDirectory();
       renderEmptyRateLimits();
       return;
     }
@@ -6588,6 +7006,12 @@
     return state.models[0] || { id: state.model, label: state.model, defaultEffort: 'medium', efforts: DEFAULT_EFFORTS };
   }
 
+  function displayComposerEffort(effort) {
+    if (!effort) return;
+    if (effortLabel.textContent !== effort.label) effortLabel.textContent = effort.label;
+    effortLabel.classList.toggle('effort-persistent', effort.id === 'persistent');
+  }
+
   function renderMenus() {
     const activeModel = getActiveModelEntry();
     const efforts = (activeModel.efforts && activeModel.efforts.length) ? activeModel.efforts : DEFAULT_EFFORTS;
@@ -6597,8 +7021,8 @@
     const effortPct = efforts.length > 1 ? (effortIdx / (efforts.length - 1)) * 100 : 100;
 
     modelLabel.textContent = activeModel.label || state.model;
-    effortLabel.textContent = activeEffort.label;
-    effortLabel.classList.toggle('effort-persistent', activeEffort.id === 'persistent');
+    displayComposerEffort(responseDrag?.active && state.mode !== 'plan'
+      ? state.responseEfforts[responsePill.dataset.preview] || activeEffort : activeEffort);
 
     const effortHtml = efforts.length > 1
       ? '<div class="effort-control" id="effortControl">' +
@@ -6646,6 +7070,7 @@
       btn.addEventListener('click', () => {
         const nextModel = btn.getAttribute('data-model');
         state.model = nextModel;
+        state.responseEfforts = {};
         const entry = getActiveModelEntry();
         if (entry.efforts && entry.efforts.length && !entry.efforts.some((e) => e.id === state.effort)) {
           state.effort = entry.defaultEffort || entry.efforts[0].id;
@@ -6678,8 +7103,7 @@
         });
         if (state.effort !== chosen.id || bump) {
           state.effort = chosen.id;
-          effortLabel.textContent = chosen.label;
-          effortLabel.classList.toggle('effort-persistent', chosen.id === 'persistent');
+          displayComposerEffort(chosen);
           if (effortValueLabel) {
             effortValueLabel.textContent = chosen.label;
             effortValueLabel.classList.toggle('effort-persistent', chosen.id === 'persistent');
@@ -6788,65 +7212,32 @@
   }
 
   function renderGoalMenu() {
-    const s = activeSession();
-    const g = s && s.goal ? s.goal : null;
+    const goal = activeSession().goal;
     const isPersistent = state.effort === 'persistent';
-    const currentObj = g ? g.objective : '';
-    const statusKey = g ? String(g.status || '').toLowerCase() : '';
-
-    let html = '<div class="menu-label">Goal</div>';
-    html +=
-      '<form class="goal-form" id="goalForm">' +
-        '<input class="goal-input" id="goalObjectiveInput" type="text" placeholder="Describe a long-running goal..." value="' + escapeHtml(currentObj) + '" />' +
-        '<div class="goal-form-row">' +
-          '<button class="btn-primary" type="submit" style="height:28px;font-size:12px;">' + (g ? 'Update goal' : 'Set goal') + '</button>' +
-          (statusKey === 'active'
-            ? '<button class="goal-action-btn" type="button" data-goal-menu-act="pause" style="height:28px;">Pause</button>'
-            : (g ? '<button class="goal-action-btn" type="button" data-goal-menu-act="resume" style="height:28px;">Resume</button>' : '')) +
-          (g ? '<button class="goal-action-btn danger" type="button" data-goal-menu-act="clear" style="height:28px;">Clear</button>' : '') +
-        '</div>' +
-      '</form>';
-
-    if (state.persistentAvailable || isPersistent) {
-      html +=
-        '<div class="menu-sep"></div>' +
-        '<button class="persistent-row" type="button" id="persistentToggleBtn" aria-pressed="' + String(isPersistent) + '">' +
-          '<span class="persistent-meta">' +
-            '<span class="persistent-title">Persistent mode</span>' +
-            '<span class="persistent-desc">Keep working across turns until done</span>' +
-          '</span>' +
-          '<span class="toggle-switch' + (isPersistent ? ' on' : '') + '"><span class="toggle-knob"></span></span>' +
-        '</button>';
+    const objective = goal?.objective || '';
+    const editing = goalMenu.classList.contains('open') && goalObjectiveInput.value !== goalObjectiveInput.defaultValue;
+    if (!editing && goalObjectiveInput.value !== objective) {
+      goalObjectiveInput.value = objective;
     }
+    if (goalObjectiveInput.defaultValue !== objective) goalObjectiveInput.defaultValue = objective;
+    saveGoalBtn.textContent = goal ? 'Update goal' : 'Set goal';
+    const active = goal?.status === 'active';
+    goalContinueBtn.textContent = active ? 'Pause' : 'Resume';
+    goalContinueBtn.dataset.goalMenuAct = active ? 'pause' : 'resume';
+    goalContinueBtn.hidden = !goal;
+    goalClearBtn.hidden = !goal;
+    goalPersistent.hidden = !state.persistentAvailable && !isPersistent;
+    persistentToggleBtn.setAttribute('aria-pressed', String(isPersistent));
+    persistentToggleBtn.querySelector('.toggle-switch').classList.toggle('on', isPersistent);
+  }
 
-    goalMenu.innerHTML = html;
-    goalMenu.addEventListener('click', (e) => e.stopPropagation());
-
-    const form = $('goalForm');
-    const input = $('goalObjectiveInput');
-    if (form && input) {
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const obj = input.value.trim();
-        if (!obj) return;
-        sendSetGoal(obj);
-        closeAllPopovers();
-      });
-    }
-
-    goalMenu.querySelectorAll('[data-goal-menu-act]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sendGoalAction(btn.getAttribute('data-goal-menu-act'));
-        closeAllPopovers();
-      });
-    });
-
-    const pBtn = $('persistentToggleBtn');
-    if (pBtn) {
-      pBtn.addEventListener('click', () => {
-        sendTogglePersistent();
-      });
-    }
+  function positionGoalMenu() {
+    const anchor = goalBtn.getBoundingClientRect();
+    const width = goalMenu.offsetWidth;
+    const left = Math.max(12, Math.min(anchor.left, document.documentElement.clientWidth - width - 12));
+    goalMenu.style.left = left - anchor.left + 'px';
+    goalMenu.style.transformOrigin = Math.max(12, anchor.left - left + anchor.width / 2) + 'px bottom';
+    goalMenu.style.setProperty('--goal-menu-height', Math.max(100, anchor.top - 20) + 'px');
   }
 
   function renderAttachments() {
@@ -7755,6 +8146,7 @@
         title: 'Global',
         rows: [
           ['Toggle sidebar', MOD_KEY + '\\ or ['],
+          ['Command palette', ALT_KEY + 'K'],
           ['Focus composer', MOD_KEY + 'K'],
           ['Slash commands', '/'],
           ['New session', ALT_KEY + 'N or N'],
@@ -7846,6 +8238,7 @@
    * ---------------------------------------------------------------------- */
   function syncSendButton() {
     const ready = sessionReady && !navigation;
+    renderResponseMode();
     newSessionBtn.disabled = !ready;
     const hasContent = getPromptText().trim().length > 0 || state.attachments.length > 0;
     if (ready && state.streaming && !hasContent) {
@@ -7905,6 +8298,241 @@
     wsClient.send(JSON.stringify(payload));
     return true;
   }
+
+  const responseButtons = RESPONSE_MODES.map((mode, index) => {
+    const description = document.createElement('p');
+    description.id = 'responseDescription-' + mode.id;
+    description.dataset.mode = mode.id;
+    const effort = document.createElement('strong');
+    effort.className = 'response-effort';
+    effort.hidden = true;
+    description.append(effort, ' ' + mode.desc);
+    responseExplanations.append(description);
+
+    const button = document.createElement('button');
+    button.className = 'response-segment';
+    button.type = 'button';
+    button.setAttribute('role', 'radio');
+    button.setAttribute('aria-label', mode.label);
+    button.title = mode.label;
+    button.setAttribute('aria-describedby', description.id);
+    button.innerHTML = iconSvg(mode.icon, 13) + '<span class="response-full-label">' + mode.label +
+      '</span><span class="response-short-label">' + mode.short + '</span>';
+    button.addEventListener('click', () => selectResponseMode(index));
+    responsePill.append(button);
+    return button;
+  });
+
+  let responseDrag = null;
+  let responseFlight = null;
+  let ignoreResponseClick = false;
+  const responseIndex = (mode) => Math.max(0, RESPONSE_MODES.findIndex((option) => option.id === mode));
+
+  function positionResponsePill(docked, morph) {
+    if (responsePill.hasAttribute('data-docked') === docked) return;
+    const motion = morph && docked && !responseSetup.hidden && !responsePill.hidden &&
+      document.documentElement.dataset.motion !== 'reduced' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const start = motion ? responsePill.getBoundingClientRect() : null;
+    responseFlight?.cancel();
+    responsePill.classList.remove('docking');
+    cancelResponseDrag();
+    const focused = responsePill.contains(document.activeElement) ? document.activeElement : null;
+    responsePill.classList.add('snap');
+    responsePill.toggleAttribute('data-docked', docked);
+    if (docked) ribbonResponseSlot.append(responsePill);
+    else responseSetup.prepend(responsePill);
+    previewResponseMode(responseIndex(state.responseMode));
+    const end = responsePill.getBoundingClientRect();
+    responsePill.classList.remove('snap');
+    focused?.focus({ preventScroll: true });
+    if (!start?.width || !end.width || !end.height) return;
+    const x = start.left + start.width / 2 - end.left - end.width / 2;
+    const y = start.top + start.height / 2 - end.top - end.height / 2;
+    responsePill.classList.add('docking');
+    responseFlight = responsePill.animate([
+      { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + start.width / end.width + ',' + start.height / end.height + ')' },
+      { transform: 'translate(-1px,1px) scale(1.04,.98)', offset: .88 },
+      { transform: 'none' },
+    ], { duration: 420, easing: 'cubic-bezier(.2,.72,.24,1)' });
+    responseFlight.onfinish = () => responsePill.classList.remove('docking');
+  }
+
+  function previewResponseMode(position) {
+    const index = Math.round(position);
+    const mode = RESPONSE_MODES[index].id;
+    const option = state.responseEfforts[mode];
+    const activeEffort = getActiveModelEntry().efforts?.find((effort) => effort.id === state.effort);
+    const previewEffort = responseDrag?.active && state.mode !== 'plan' ? option : activeEffort;
+    displayComposerEffort(previewEffort || activeEffort);
+    const docked = responsePill.hasAttribute('data-docked');
+    const styles = getComputedStyle(responsePill);
+    const committed = responseIndex(state.responseMode);
+    const sizes = RESPONSE_MODES.map((_, i) => docked
+      ? parseFloat(styles.getPropertyValue(i === committed ? '--response-wide-segment' : '--response-narrow-segment')) / 100
+      : 1 / RESPONSE_MODES.length);
+    if (docked) responsePill.style.setProperty('--response-columns', sizes.map((part) => (part * 100) + '%').join(' '));
+    const width = responsePill.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
+    const segment = Math.floor(position);
+    const progress = position - segment;
+    const part = sizes[segment];
+    const left = sizes.slice(0, segment).reduce((sum, size) => sum + size, 0);
+    responsePill.style.setProperty('--response-thumb-x', width * (left + part * progress) + 'px');
+    responsePill.style.setProperty('--response-thumb-width', width * (part + ((sizes[segment + 1] ?? part) - part) * progress) + 'px');
+    if (responsePill.dataset.preview !== mode) {
+      const direction = index < responseIndex(responsePill.dataset.preview) ? -1 : 1;
+      responseExplanations.style.setProperty('--response-direction', direction);
+      responsePill.dataset.preview = mode;
+    }
+    responseButtons.forEach((button, option) => button.classList.toggle('preview', index === option));
+    for (const description of responseExplanations.children) {
+      description.classList.toggle('preview', description.dataset.mode === mode);
+      description.setAttribute('aria-hidden', String(description.dataset.mode !== state.responseMode));
+      const candidate = description.dataset.mode === state.responseMode && !responseDrag?.active && state.mode !== 'plan'
+        ? activeEffort : state.responseEfforts[description.dataset.mode];
+      const text = candidate ? candidate.label + (state.mode === 'plan' ? ' coding effort' : ' effort') : '';
+      const label = description.querySelector('.response-effort');
+      label.hidden = !text;
+      if (label.textContent !== text) label.textContent = text;
+    }
+  }
+
+  function renderResponseMode(instant = false) {
+    const selected = responseIndex(state.responseMode);
+    const hidden = !state.responseModesAvailable;
+    const ready = !hidden && sessionReady && state.connected && !navigation;
+    instant ||= responsePill.hidden && !hidden;
+    responsePill.hidden = hidden;
+    responseSetup.hidden = hidden || responsePill.hasAttribute('data-docked');
+    responseButtons.forEach((button, index) => {
+      button.disabled = !ready;
+      button.tabIndex = index === selected ? 0 : -1;
+      button.setAttribute('aria-checked', String(index === selected));
+    });
+    if (!responseDrag?.active || !ready || instant) {
+      if (!ready || instant) cancelResponseDrag();
+      if (instant) responsePill.classList.add('snap');
+      previewResponseMode(selected);
+      if (instant) {
+        void responsePill.offsetWidth;
+        responsePill.classList.remove('snap');
+      }
+    }
+    const longRun = state.responseMode === 'long_run';
+    longRunOptions.classList.toggle('visible', longRun);
+    longRunOptions.inert = !longRun;
+    resumeAfterReset.disabled = !ready;
+    resumeAfterReset.checked = state.resumeAfterReset;
+  }
+
+  function selectResponseMode(index) {
+    const mode = RESPONSE_MODES[index].id;
+    const threadId = activeSession().id;
+    const effort = state.mode === 'plan' ? null : state.responseEfforts[mode];
+    const changesEffort = effort && effort.id !== state.effort;
+    if ((mode !== state.responseMode || changesEffort) && threadId && state.responseModesAvailable &&
+        sendClientAction({ type: 'set_response_mode', thread_id: threadId, mode })) {
+      state.responseMode = mode;
+      if (effort) state.effort = effort.id;
+      if (mode !== 'long_run') state.resumeAt = null;
+      renderPlanRemainder(activeSession());
+    }
+    renderResponseMode();
+  }
+
+  function cancelResponseDrag() {
+    const drag = responseDrag;
+    responseDrag = null;
+    responsePill.classList.remove('dragging');
+    if (drag && responsePill.hasPointerCapture(drag.id)) responsePill.releasePointerCapture(drag.id);
+  }
+
+  responsePill.addEventListener('pointerdown', (event) => {
+    const button = event.target.closest('.response-segment');
+    if (!button || button.disabled || !event.isPrimary || event.button !== 0) return;
+    ignoreResponseClick = false;
+    const rect = button.getBoundingClientRect();
+    responseDrag = {
+      id: event.pointerId,
+      x: event.clientX,
+      offset: button.getAttribute('aria-checked') === 'true' ? event.clientX - rect.left - rect.width / 2 : 0,
+      active: false,
+      position: responseIndex(state.responseMode),
+    };
+  });
+
+  responsePill.addEventListener('pointermove', (event) => {
+    const drag = responseDrag;
+    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag.active) {
+      if (Math.abs(event.clientX - drag.x) < 6) return;
+      drag.active = true;
+      responsePill.setPointerCapture(event.pointerId);
+      responsePill.classList.add('dragging');
+    }
+    const centers = responseButtons.map((button) => {
+      const rect = button.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    });
+    const x = event.clientX - drag.offset;
+    drag.position = x <= centers[1]
+      ? Math.max(0, (x - centers[0]) / (centers[1] - centers[0]))
+      : Math.min(2, 1 + (x - centers[1]) / (centers[2] - centers[1]));
+    previewResponseMode(drag.position);
+  });
+
+  responsePill.addEventListener('pointerup', (event) => {
+    const drag = responseDrag;
+    if (!drag || drag.id !== event.pointerId) return;
+    cancelResponseDrag();
+    if (!drag.active) return;
+    ignoreResponseClick = true;
+    const index = Math.round(drag.position);
+    selectResponseMode(index);
+    responseButtons[index].focus({ preventScroll: true });
+  });
+
+  for (const type of ['pointercancel', 'lostpointercapture', 'pointerleave']) {
+    responsePill.addEventListener(type, (event) => {
+      if (type === 'lostpointercapture' && event.target !== responsePill) return;
+      if (responseDrag?.id !== event.pointerId || (type === 'pointerleave' && responseDrag.active)) return;
+      cancelResponseDrag();
+      renderResponseMode();
+    });
+  }
+
+  responsePill.addEventListener('click', (event) => {
+    if (ignoreResponseClick && event.detail) event.stopPropagation();
+  }, true);
+
+  responsePill.addEventListener('keydown', (event) => {
+    const current = responseIndex(state.responseMode);
+    const last = RESPONSE_MODES.length - 1;
+    let next;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = current ? current - 1 : last;
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = current === last ? 0 : current + 1;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = last;
+    else return;
+    event.preventDefault();
+    selectResponseMode(next);
+    responseButtons[next].focus();
+  });
+
+  function setResumePreference(enabled) {
+    if (sendClientAction({ type: 'set_resume_after_reset', thread_id: activeSession().id, enabled })) {
+      state.resumeAfterReset = enabled;
+      if (!enabled) state.resumeAt = null;
+    }
+    renderResponseMode();
+    renderGoalBar();
+  }
+
+  resumeAfterReset.addEventListener('change', () => setResumePreference(resumeAfterReset.checked));
+  goalBarActions.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-goal-act]')?.dataset.goalAct;
+    if (action === 'auto-resume') setResumePreference(!state.resumeAfterReset);
+    else if (action) sendGoalAction(action);
+  });
 
   function sendSetGoal(objective) {
     sendClientAction({ type: 'set_goal', objective });
@@ -8397,11 +9025,43 @@
     closeAllPopovers();
     if (opening) {
       renderGoalMenu();
+      positionGoalMenu();
       goalMenu.classList.add('open');
       goalBtn.classList.add('open');
       goalBtn.setAttribute('aria-expanded', 'true');
-      const input = $('goalObjectiveInput');
-      if (input) setTimeout(() => input.focus(), 40);
+      requestAnimationFrame(() => {
+        if (goalMenu.classList.contains('open')) goalObjectiveInput.focus({ preventScroll: true });
+      });
+    }
+  });
+
+  goalForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const objective = goalObjectiveInput.value.trim();
+    if (!objective) return;
+    sendSetGoal(objective);
+    closeAllPopovers();
+    goalBtn.focus();
+  });
+
+  goalMenu.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-goal-menu-act]')?.dataset.goalMenuAct;
+    if (!action) return;
+    sendGoalAction(action);
+    closeAllPopovers();
+    goalBtn.focus();
+  });
+
+  persistentToggleBtn.addEventListener('click', sendTogglePersistent);
+
+  goalObjectiveInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeAllPopovers();
+      goalBtn.focus();
+    } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      goalForm.requestSubmit();
     }
   });
 
@@ -8715,7 +9375,12 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if ($('pairingDialog').open || $('contextDialog').open) return;
+    if ($('pairingDialog').open || $('contextDialog').open || desk.open) return;
+    if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.code === 'KeyK') {
+      e.preventDefault();
+      openDesk('Commands');
+      return;
+    }
     if (ctxState.open) {
       const buttons = Array.from(contextMenu.querySelectorAll('.ctx-item:not(:disabled)'));
       if (e.key === 'Escape') {
@@ -8836,6 +9501,8 @@
   });
 
   window.addEventListener('resize', () => {
+    renderResponseMode(true);
+    if (goalMenu.classList.contains('open')) positionGoalMenu();
     positionActivePill(true);
     closeContextMenu();
     syncSidebarToggleAccessibility();
@@ -8850,13 +9517,21 @@
   function applyMetaUpdate(meta) {
     if (!meta) return;
     const s = activeSession();
-    if (meta.cwd) state.cwd = meta.cwd;
+    if (meta.cwd) {
+      state.cwd = meta.cwd;
+      updateWelcomeDirectory();
+    }
     if (meta.branch) s.branch = meta.branch;
     if (meta.title) s.title = meta.title;
     if (Array.isArray(meta.models) && meta.models.length) state.models = meta.models;
     if (meta.model) state.model = meta.model;
     if (meta.effort) state.effort = meta.effort;
     if (meta.mode) state.mode = meta.mode;
+    if (meta.responseMode) state.responseMode = meta.responseMode;
+    if (typeof meta.responseModesAvailable === 'boolean') state.responseModesAvailable = meta.responseModesAvailable;
+    if (meta.responseEfforts) state.responseEfforts = meta.responseEfforts;
+    if (typeof meta.resumeAfterReset === 'boolean') state.resumeAfterReset = meta.resumeAfterReset;
+    if ('resumeAt' in meta) state.resumeAt = meta.resumeAt;
     if (typeof meta.persistentAvailable === 'boolean') state.persistentAvailable = meta.persistentAvailable;
     if (meta.meter) s.meter = meta.meter;
     if (Array.isArray(meta.rateLimits)) {
@@ -8871,6 +9546,7 @@
     renderSidebar();
     renderHeader(true);
     renderMenus();
+    renderPlanRemainder(s);
     syncSendButton();
   }
 
@@ -8881,6 +9557,7 @@
     if (typeof snap.serverTime === 'number') serverClockOffset = snap.serverTime - Date.now();
     const id = snap.threadId || null;
     const switched = previous.id !== id;
+    if (switched && desk.open) desk.close();
     state.session = {
       id,
       title: snap.title || 'Current session',
@@ -8906,6 +9583,11 @@
     state.model = snap.model || '';
     state.effort = snap.effort || 'medium';
     state.mode = snap.mode || 'ask';
+    state.responseMode = snap.responseMode || 'agentic';
+    state.responseModesAvailable = Boolean(snap.responseModesAvailable);
+    state.responseEfforts = snap.responseEfforts || {};
+    state.resumeAfterReset = Boolean(snap.resumeAfterReset);
+    state.resumeAt = snap.resumeAt ?? null;
     state.persistentAvailable = Boolean(snap.persistentAvailable);
     state.streaming = Boolean(snap.running);
     if (Array.isArray(snap.rateLimits)) state.rateLimits = snap.rateLimits;
@@ -8924,6 +9606,7 @@
     renderTranscript(false);
     syncWebQuestions(snap.questions || []);
     renderMenus();
+    renderResponseMode(switched || !wasReady);
     syncSendButton();
     scrollToBottom(switched || !wasReady && !previous.id);
     if (!wasReady || switched) sendClientAction({ type: 'list_sessions' });
@@ -8932,6 +9615,7 @@
 
   function handleServerMessage(msg) {
     if (!msg || !msg.type) return;
+    if (!msg.type.endsWith('_delta')) refreshDesk();
     const s = activeSession();
 
     if (msg.type === 'snapshot') {
@@ -8993,7 +9677,7 @@
     if (msg.type === 'user_message') {
       if (s.items.some((item) => item.key === msg.id)) return;
       s.items.push({ key: msg.id || nextKey('user'), type: 'user', text: msg.text || '', attachments: msg.attachments || [] });
-      renderTranscript(false);
+      renderTranscript(false, true);
       scrollToBottom();
       return;
     }
@@ -9004,7 +9688,7 @@
         s.items.push({ key: nextKey('work'), type: 'working', label: 'Working' });
       }
       renderSidebar();
-      renderTranscript(false);
+      renderTranscript(false, true);
       syncSendButton();
       scrollToBottom();
       return;
@@ -9027,7 +9711,7 @@
       renderSidebar();
       renderTranscript(false);
       syncSendButton();
-      if (state.drawerOpen) fetchLiveDiff();
+      if (state.drawerOpen || (desk.open && view === 'Activity')) fetchLiveDiff();
       return;
     }
     if (msg.type === 'thinking_delta') {
@@ -9098,7 +9782,7 @@
         else s.items.push({ key: nextKey('tools'), type: 'tools', calls: [msg.call] });
       }
       renderTranscript(false);
-      if (state.drawerOpen && msg.type === 'tool_completed' && msg.call.kind === 'diff') fetchLiveDiff();
+      if ((state.drawerOpen || (desk.open && view === 'Activity')) && msg.type === 'tool_completed' && msg.call.kind === 'diff') fetchLiveDiff();
       scrollToBottom();
       return;
     }
@@ -9265,6 +9949,7 @@
       if (!res.ok) return;
       const diff = await res.json();
       if (session !== activeSession() || request !== diffRequest) return;
+      refreshDesk();
       state.diffFiles = Array.isArray(diff.files) ? diff.files : [];
       state.diffTotalAdd = Number(diff.totalAdd || 0);
       state.diffTotalDel = Number(diff.totalDel || 0);
@@ -9434,6 +10119,9 @@
     connectWebSocket(true);
   }
 
+  /* workspace.js */
+  /* workspace_palette.js */
+  /* workspace_tools.js */
   boot();
   setInterval(updateToolTimers, 100);
   setInterval(fetchHostStats, 2000);

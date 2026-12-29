@@ -13,6 +13,7 @@ use std::net::SocketAddrV4;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::RwLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -72,9 +73,14 @@ use crate::exec_command::strip_bash_lc_and_escape;
 use crate::status::format_tokens_compact;
 use crate::token_usage::TokenUsageInfo;
 
+mod checkpoints;
 mod host_stats;
 mod pairing;
+mod previews;
+pub(crate) mod response_mode;
 mod uploads;
+
+use response_mode::ResponseMode;
 
 const DEFAULT_WEB_PORT: u16 = 9000;
 pub(crate) const UI_HTML: &str = include_str!("ui.html");
@@ -224,6 +230,14 @@ pub(crate) enum WebClientAction {
     SetMode {
         mode: String,
     },
+    SetResponseMode {
+        thread_id: ThreadId,
+        mode: ResponseMode,
+    },
+    SetResumeAfterReset {
+        thread_id: ThreadId,
+        enabled: bool,
+    },
     SetGoal {
         objective: String,
     },
@@ -282,6 +296,17 @@ pub(crate) struct WebGoalView {
     pub objective: String,
     pub status: String,
     pub usage: String,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WebResponseView {
+    pub response_mode: ResponseMode,
+    pub response_modes_available: bool,
+    #[serde(default)]
+    pub response_efforts: HashMap<ResponseMode, WebEffortOption>,
+    pub resume_after_reset: bool,
+    pub resume_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -410,6 +435,8 @@ pub(crate) struct WebMetaPayload {
     pub effort: String,
     pub models: Vec<WebModelOption>,
     pub mode: String,
+    #[serde(flatten)]
+    pub response: WebResponseView,
     pub persistent_available: bool,
     pub goal: Option<WebGoalView>,
     pub meter: WebMeterView,
@@ -430,6 +457,8 @@ struct WebSnapshot {
     effort: String,
     models: Vec<WebModelOption>,
     mode: String,
+    #[serde(flatten)]
+    response: WebResponseView,
     persistent_available: bool,
     goal: Option<WebGoalView>,
     meter: WebMeterView,
@@ -455,6 +484,7 @@ struct PendingWebQuestions {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WebSessionEntry {
+    pub status: &'static str,
     pub id: String,
     pub title: String,
     pub branch: Option<String>,
@@ -462,6 +492,7 @@ pub(crate) struct WebSessionEntry {
 }
 
 pub(crate) struct WebMetadataSnapshot {
+    pub local_workspace: bool,
     pub cwd: PathBuf,
     pub codex_home: PathBuf,
     pub branch: String,
@@ -471,6 +502,7 @@ pub(crate) struct WebMetadataSnapshot {
     pub effort: String,
     pub models: Vec<WebModelOption>,
     pub mode: String,
+    pub response: WebResponseView,
     pub persistent_available: bool,
     pub goal: Option<AppThreadGoal>,
     pub token_info: Option<TokenUsageInfo>,
@@ -509,6 +541,7 @@ pub(crate) enum PendingWebApproval {
 
 #[derive(Default)]
 struct WebRemoteState {
+    local_workspace: bool,
     cwd: PathBuf,
     codex_home: PathBuf,
     branch: String,
@@ -518,6 +551,7 @@ struct WebRemoteState {
     effort: String,
     models: Vec<WebModelOption>,
     mode: String,
+    response: WebResponseView,
     persistent_available: bool,
     goal: Option<WebGoalView>,
     meter: WebMeterView,
@@ -577,6 +611,7 @@ impl WebRemoteState {
             } else {
                 self.mode.clone()
             },
+            response: self.response.clone(),
             persistent_available: self.persistent_available,
             goal: self.goal.clone(),
             meter: self.meter.clone(),
@@ -597,6 +632,7 @@ impl WebRemoteState {
             effort: meta.effort,
             models: meta.models,
             mode: meta.mode,
+            response: meta.response,
             persistent_available: meta.persistent_available,
             goal: meta.goal,
             meter: meta.meter,
@@ -630,6 +666,7 @@ impl Drop for RunningWebServer {
 
 #[derive(Clone)]
 struct ServerContext {
+    checkpoints: Arc<tokio::sync::Mutex<checkpoints::Store>>,
     port: u16,
     state: Arc<RwLock<WebRemoteState>>,
     events_tx: broadcast::Sender<String>,
@@ -647,6 +684,18 @@ pub(crate) struct WebRemoteBridge {
     events_tx: broadcast::Sender<String>,
     app_event_tx: AppEventSender,
     running: Option<RunningWebServer>,
+    usage_resumes: Mutex<HashMap<ThreadId, (i64, tokio::task::JoinHandle<()>)>>,
+    loaded_response_rollouts: Mutex<HashMap<ThreadId, PathBuf>>,
+}
+
+impl Drop for WebRemoteBridge {
+    fn drop(&mut self) {
+        if let Ok(resumes) = self.usage_resumes.get_mut() {
+            for (_, task) in resumes.values() {
+                task.abort();
+            }
+        }
+    }
 }
 
 impl WebRemoteBridge {
@@ -657,6 +706,52 @@ impl WebRemoteBridge {
             events_tx,
             app_event_tx,
             running: None,
+            usage_resumes: Mutex::default(),
+            loaded_response_rollouts: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn schedule_usage_resume(
+        &self,
+        thread_id: ThreadId,
+        reset_at: i64,
+        retry_delay_secs: i64,
+    ) {
+        let Ok(mut resumes) = self.usage_resumes.lock() else {
+            return;
+        };
+        if let Some((previous, task)) = resumes.get(&thread_id) {
+            if *previous == reset_at && !task.is_finished() {
+                return;
+            }
+            task.abort();
+        }
+        let tx = self.app_event_tx.clone();
+        let task = tokio::spawn(async move {
+            if retry_delay_secs > 0 {
+                tokio::time::sleep(std::time::Duration::from_secs(retry_delay_secs as u64)).await;
+            }
+            // Check wall time at least once a minute so system sleep doesn't postpone the reset.
+            loop {
+                let remaining = reset_at.saturating_sub(chrono::Utc::now().timestamp());
+                if remaining <= 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(remaining.min(60) as u64)).await;
+            }
+            tx.send(AppEvent::WebResumeAfterLimit {
+                thread_id,
+                reset_at,
+            });
+        });
+        resumes.insert(thread_id, (reset_at, task));
+    }
+
+    pub(crate) fn cancel_usage_resume(&self, thread_id: ThreadId) {
+        if let Ok(mut resumes) = self.usage_resumes.lock()
+            && let Some((_, task)) = resumes.remove(&thread_id)
+        {
+            task.abort();
         }
     }
 
@@ -686,6 +781,7 @@ impl WebRemoteBridge {
         let client_count = Arc::new(AtomicUsize::new(0));
         let uploads = Arc::new(uploads::Uploads::default());
         let router = build_router(ServerContext {
+            checkpoints: Arc::default(),
             port,
             state: Arc::clone(&self.state),
             events_tx: self.events_tx.clone(),
@@ -761,6 +857,17 @@ impl WebRemoteBridge {
             .is_ok_and(|state| state.thread_id == thread_id)
     }
 
+    pub(crate) fn begin_response_mode_restore(&self, thread_id: ThreadId, path: &Path) -> bool {
+        let Ok(mut loaded) = self.loaded_response_rollouts.lock() else {
+            return false;
+        };
+        if loaded.get(&thread_id).is_some_and(|previous| previous == path) {
+            return false;
+        }
+        loaded.insert(thread_id, path.to_path_buf());
+        true
+    }
+
     pub(crate) fn sync_metadata(&self, meta: WebMetadataSnapshot) {
         self.sync_session(meta, /*history*/ None);
     }
@@ -786,6 +893,7 @@ impl WebRemoteBridge {
                 history.extend(pending);
                 state.items = history;
             }
+            state.local_workspace = meta.local_workspace;
             state.cwd = meta.cwd;
             state.codex_home = meta.codex_home;
             state.branch = meta.branch;
@@ -799,6 +907,7 @@ impl WebRemoteBridge {
                 state.models = meta.models;
             }
             state.mode = meta.mode;
+            state.response = meta.response;
             state.persistent_available = meta.persistent_available;
             state.goal = meta.goal.as_ref().map(goal_view_from_protocol);
             if let Some(info) = meta.token_info.as_ref() {
@@ -2218,7 +2327,9 @@ fn build_router(ctx: ServerContext) -> Router {
     Router::new()
         .route("/api/auth", get(|| async { StatusCode::NO_CONTENT }))
         .route("/api/snapshot", get(serve_snapshot))
+        .route("/api/previews/{name}", get(previews::serve))
         .route("/api/files", get(serve_files))
+        .route("/api/checkpoints", post(checkpoints::handle))
         .route("/api/diff", get(serve_diff))
         .route("/api/host-stats", get(host_stats::read))
         .route(
@@ -2251,7 +2362,21 @@ async fn serve_ui() -> Response {
             (header::CACHE_CONTROL, "no-store"),
             (header::X_FRAME_OPTIONS, "DENY"),
         ],
-        UI_HTML,
+        UI_HTML
+            .replace("/* workspace.css */", include_str!("workspace.css"))
+            .replace(
+                "/* workspace_palette.css */",
+                include_str!("workspace_palette.css"),
+            )
+            .replace("/* workspace.js */", include_str!("workspace.js"))
+            .replace(
+                "/* workspace_palette.js */",
+                include_str!("workspace_palette.js"),
+            )
+            .replace(
+                "/* workspace_tools.js */",
+                include_str!("workspace_tools.js"),
+            ),
     )
         .into_response()
 }
@@ -3074,6 +3199,7 @@ index 1111111..2222222 100644
         let (tx, mut rx) = unbounded_channel();
         let mut bridge = WebRemoteBridge::new(AppEventSender::new(tx));
         bridge.sync_metadata(WebMetadataSnapshot {
+            local_workspace: true,
             cwd: ws.path().to_path_buf(),
             codex_home: ws.path().to_path_buf(),
             branch: "main".to_string(),
@@ -3083,6 +3209,7 @@ index 1111111..2222222 100644
             effort: "persistent".to_string(),
             models: Vec::new(),
             mode: "plan".to_string(),
+            response: WebResponseView::default(),
             persistent_available: true,
             goal: None,
             token_info: None,
@@ -3152,6 +3279,7 @@ index 1111111..2222222 100644
 
         for path in [
             "/api/auth",
+            "/api/previews/test.png",
             "/api/snapshot",
             "/api/plans",
             "/api/files",
@@ -3184,6 +3312,25 @@ index 1111111..2222222 100644
         assert!(cookie.contains("; HttpOnly; SameSite=Strict"));
         let cookie = cookie.split(';').next().unwrap();
         let paired = [("Cookie", cookie)];
+        let (_, _, html) = http_request(addr, "GET", "/", &[], None).await;
+        assert!(html.contains("function openDesk("));
+        assert!(html.contains("function checkpoints("));
+        let list = json!({"action":"list", "cwd": ws.path()}).to_string();
+        let path = "/api/checkpoints";
+        assert_eq!(
+            http_request(addr, "POST", path, &own_origin, Some(&list))
+                .await
+                .0,
+            401
+        );
+        let headers = [("Origin", origin.as_str()), ("Cookie", cookie)];
+        let (status, _, result) = http_request(addr, "POST", path, &headers, Some(&list)).await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&result).unwrap(),
+            json!({"ids":[]})
+        );
+
         assert_eq!(
             http_request(addr, "GET", "/api/auth", &paired, None)
                 .await

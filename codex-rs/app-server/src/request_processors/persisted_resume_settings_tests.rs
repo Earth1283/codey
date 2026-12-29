@@ -32,6 +32,7 @@ fn settings_item(
     RolloutItem::EventMsg(EventMsg::ThreadSettingsApplied(
         ThreadSettingsAppliedEvent {
             thread_id,
+            codey_response_mode: None,
             thread_settings: ThreadSettingsSnapshot {
                 spawn_environment_ids: None,
                 spawn_service_tier_override: None,

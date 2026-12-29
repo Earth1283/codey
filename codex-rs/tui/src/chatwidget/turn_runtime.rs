@@ -97,6 +97,7 @@ impl ChatWidget {
     // Raw reasoning uses the same flow as summarized reasoning
 
     pub(super) fn on_task_started(&mut self) {
+        self.activity.reset();
         self.retire_year_recap();
         self.status_state.program_status_after_turn =
             crate::terminal_program_status::ProgramStatus::Idle;
@@ -422,6 +423,7 @@ impl ChatWidget {
     fn clear_turn_command_state(&mut self) {
         self.transcript.missing_command_result |= !self.app_event_tx.view_focused()
             && self.running_commands.values().any(|cmd| cmd.ends_with_turn);
+        self.activity.stop();
         self.running_commands.clear();
         self.suppressed_exec_calls.clear();
         self.last_unified_wait = None;
@@ -677,6 +679,12 @@ impl ChatWidget {
                 StepStatus::Pending | StepStatus::InProgress => false,
             })
             .count();
+        let current = update
+            .plan
+            .iter()
+            .find(|item| matches!(item.status, StepStatus::InProgress))
+            .map_or("", |item| item.step.as_str());
+        self.activity.plan(completed, total, current);
         self.transcript.last_plan_progress = (total > 0).then_some((completed, total));
         self.refresh_status_surfaces();
         self.add_to_history(history_cell::new_plan_update(update));

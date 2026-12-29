@@ -23,3 +23,39 @@ In the browser, choose **Show accurate diffs** in the working diff drawer to use
 Paste, drop, or browse for attachments in the composer. The browser shows each file’s upload progress. Images are sent to models that support them, and other files are available to local Codey backends. On Linux hosts, the sidebar shows CPU and memory usage, with reclaimable file cache excluded from memory use.
 
 For an overview of Codex CLI slash commands, see [this documentation](https://developers.openai.com/codex/cli/slash-commands).
+
+## Workspace tools
+
+In the terminal, open `/meter` to follow the current plan step, file edits and up to five recent command exits alongside token usage.
+
+In a paired browser, use **Commands** in the sidebar or press **Alt+K**. The palette opens with four recent or suggested commands. Choose **All commands** to browse, or type to search commands and recent sessions. Use the arrow keys to move, Tab to complete and Enter to run. **Ctrl/Cmd+K** still focuses the composer. Click **Connected** beside the host address to reconnect.
+
+- **Activity** shows the current plan, running commands, working diff totals and recent session statuses. It identifies likely checks by command name and shows the process exit code. A later recorded file edit marks a result as older than the edit. Shell and external file changes may go undetected.
+- **Inbox** links to approvals, questions and sessions reporting an error or waiting for input. Browser notifications are opt-in for the current tab. The recent list refreshes every 15 seconds while visible or when notifications are on. Opening a session switches the attached CLI and all its paired browsers. The remote depends on that CLI process.
+- **Replay** steps through the loaded transcript, including retained command output and edits. It never reruns commands or restores files.
+- **Context** opens the source breakdown, forks a chat or requests compaction. Pin paths in this tab to add them back to a draft after compaction. Pins do not automatically send file contents.
+- **Preview** loads a browser-reachable HTTP(S) development server in a sandboxed frame. Use a different hostname from the remote to avoid sharing pairing cookies across ports. For example, open Codey on `127.0.0.1` and a trusted local app on `localhost`. For remote hosts, forward the application separately. Framing policies and sandbox restrictions can prevent some apps from working.
+- **Workflows** saves named prompt steps in browser storage for this origin and folder. Draft a workflow and review it in the composer before sending.
+- **Insights** shows reported token counts and repeated commands. Session comparisons use the latest readings seen in this tab.
+
+### Checkpoint recovery
+
+Use **Checkpoints** in a paired local workspace while the agent is idle. **Save checkpoint** reads tracked regular files beneath the current directory. It skips untracked files and symlinks. Pause other writers for a consistent snapshot. The listener keeps up to eight checkpoints and 128 MiB of file contents in memory. Stopping the listener drops them.
+
+**Compare** lists changed paths. **Recover copy** asks before writing a fresh directory on the host under the system temporary directory. Review the returned path and copy back only the files you want. This recovers contents without permissions or other metadata. Remove the temporary copy when finished. **Discard** removes the in-memory snapshot after confirmation.
+
+Checkpoint operations use Git only to list tracked files. They never stage, stash, commit, create refs or change the current checkout.
+
+### Inline screenshots
+
+To show a screenshot in a paired Codey Remote transcript, run this on the CLI host using the same `CODEX_HOME` as the listener.
+
+```sh
+python3 scripts/publish-preview.py /tmp/screenshot.png --alt "Updated header"
+```
+
+Include the printed Markdown in a message. Click the inline preview to open the full image. Supported formats are PNG, JPEG, GIF and WebP up to 16 MiB.
+
+A link such as `![Updated header](sandbox:/tmp/header.png)` looks up `header.png` only in `$CODEX_HOME/tmp/codey-previews` (default `~/.codex/tmp/codey-previews`). Codey does not expose the system temporary directory. Use simple filenames starting with a letter or digit and containing only letters, digits, dots, underscores and hyphens.
+
+Any paired browser using that Codey home can view a published image given its URL. Copies survive restarts for session replay. Delete the copy in the previews folder to retire it. Image serving is disabled for unauthenticated listeners.

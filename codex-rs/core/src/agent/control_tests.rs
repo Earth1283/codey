@@ -2691,6 +2691,7 @@ async fn spawn_agent_fork_from_paginated_parent_uses_model_context_prefix(
             })),
             RolloutItem::EventMsg(EventMsg::ThreadSettingsApplied(
                 ThreadSettingsAppliedEvent {
+                    codey_response_mode: None,
                     thread_id: Some(parent_thread_id),
                     thread_settings: ThreadSettingsSnapshot {
                         spawn_environment_ids: None,
