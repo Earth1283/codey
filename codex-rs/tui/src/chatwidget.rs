@@ -2220,7 +2220,9 @@ impl ChatWidget {
     }
 
     pub(crate) fn current_goal(&self) -> Option<&AppThreadGoal> {
-        self.current_goal_status.as_ref().map(|state| state.goal())
+        self.current_goal_status
+            .as_ref()
+            .map(goal_status::GoalStatusState::goal)
     }
 
     pub(crate) fn current_approval_policy(&self) -> codex_app_server_protocol::AskForApproval {
@@ -2412,7 +2414,7 @@ impl Drop for ChatWidget {
     }
 }
 
-const PLACEHOLDER: &str = "Ask CodeY to do anything";
+const PLACEHOLDER: &str = "Ask Codey to do anything";
 const SIDE_PLACEHOLDER: &str = "Ask a follow-up question";
 
 // Extract the first bold (Markdown) element in the form **...** from `s`.

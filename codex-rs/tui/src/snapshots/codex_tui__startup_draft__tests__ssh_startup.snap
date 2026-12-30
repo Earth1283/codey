@@ -4,7 +4,7 @@ expression: "frames.join(\"\\n---\\n\").replace(crate::version::CODEX_CLI_VERSIO
 ---
 prefer_inline_screen=false, owned=true
 
-  >_ ClosedAI CodeY (v<VERSION>)
+  >_ ClosedAI Codey (v<VERSION>)
      loading
 
 
@@ -16,16 +16,16 @@ prefer_inline_screen=false, owned=true
 
 
 
-› Ask CodeY to do anything
+› Ask Codey to do anything
 
   ? for shortcuts
 ---
 prefer_inline_screen=true, owned=false
 
-  >_ ClosedAI CodeY (v<VERSION>)
+  >_ ClosedAI Codey (v<VERSION>)
      loading
 
 
-› Ask CodeY to do anything
+› Ask Codey to do anything
 
   ? for shortcuts

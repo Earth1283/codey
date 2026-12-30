@@ -5,37 +5,37 @@ expression: "snapshots.join(\"\\n---\\n\")"
 ---
 empty (48 columns):
 
-  >_ ClosedAI CodeY (v<VERSION>)
+  >_ ClosedAI Codey (v<VERSION>)
      loading
 
 
-› Ask CodeY to do anything
+› Ask Codey to do anything
 
   ? for shortcuts
 ---
 configured (48 columns):
 
-  >_ ClosedAI CodeY (v<VERSION>)
+  >_ ClosedAI Codey (v<VERSION>)
      workspace
 
 
-› Ask CodeY to do anything
+› Ask Codey to do anything
 
   ? for shortcuts
 ---
 resuming (48 columns):
 
-  >_ ClosedAI CodeY (v<VERSION>)
+  >_ ClosedAI Codey (v<VERSION>)
      loading
   Resuming session…
 
-› Ask CodeY to do anything
+› Ask Codey to do anything
 
   ? for shortcuts
 ---
 forking (48 columns):
 
-  >_ ClosedAI CodeY (v<VERSION>)
+  >_ ClosedAI Codey (v<VERSION>)
      loading
   Forking session…
 
@@ -44,7 +44,7 @@ forking (48 columns):
 ---
 multiline (48 columns):
 
-  >_ ClosedAI CodeY (v<VERSION>)
+  >_ ClosedAI Codey (v<VERSION>)
      loading
 
 

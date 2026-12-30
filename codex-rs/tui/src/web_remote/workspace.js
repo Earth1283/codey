@@ -69,15 +69,23 @@ function refreshDesk() {
       if (usageBySession.size > 25)
         usageBySession.delete(usageBySession.keys().next().value);
     }
-    $("inboxButton").textContent = count ? "Inbox · " + count : "Inbox";
-    $("inboxButton").classList.toggle("waiting", count > 0);
+    const inboxBtn = $("inboxButton");
+    const countChanged = count > lastCount;
+    inboxBtn.replaceChildren("Inbox");
+    if (count > 0) {
+      const badge = document.createElement("span");
+      badge.className = "inbox-count";
+      badge.textContent = String(count);
+      inboxBtn.append(badge);
+    }
+    inboxBtn.classList.toggle("waiting", count > 0);
+    if (countChanged) bumpEl(inboxBtn, "count-bump");
     if (desk.open && ["Activity", "Inbox", "Insights"].includes(view))
       drawLive();
   });
 }
 function openDesk(page) {
   closeAllPopovers();
-  if (page === "Activity") fetchLiveDiff();
   view = page;
   desk.dataset.view = page;
   $("workspaceTitle").textContent = page;
@@ -98,8 +106,155 @@ function navigateSession(s) {
     location.hash = sessionRoute(s.id);
   });
 }
+// Use the current request's progress, never infer task completion from a shell exit.
+function activitySummary(session) {
+  const items = session.items.slice(
+    Math.max(
+      0,
+      session.items.findLastIndex((i) => i.type === "user"),
+    ),
+  );
+  const plan = items.findLast((i) => i.type === "turn_plan");
+  const update = items.findLast(
+    (i) => i.type === "assistant" && i.markdown?.trim(),
+  );
+  const report = update?.markdown || "";
+  const done = [],
+    current = [],
+    next = [];
+  for (const { status, step } of plan?.steps || []) {
+    if (!step?.trim()) continue;
+    if (status === "completed") done.push(step);
+    else if (state.streaming && ["inProgress", "in_progress"].includes(status))
+      current.push(step);
+    else next.push(step);
+  }
+
+  // An assistant can provide a Markdown checklist without using the plan tool.
+  if (!plan?.steps?.length) {
+    const checklist = items.findLast(
+      (i) =>
+        ["assistant", "plan"].includes(i.type) &&
+        /^\s*[-*] \[[ xX]\] /m.test(i.markdown),
+    );
+    for (const match of checklist?.markdown.matchAll(
+      /^\s*[-*] \[([ xX])\] (.+)$/gm,
+    ) || []) {
+      (match[1] === " " ? next : done).push(match[2]);
+    }
+  }
+  const concise = (text) => {
+    const lead = text?.trim().split(/\n\s*\n/)[0] || "";
+    if (lead.length <= 240) return lead;
+    return lead.slice(0, 240).replace(/\s+\S*$/, "") + "…";
+  };
+  const goal = session.goal;
+  const waiting = pendingItems().length
+    ? "Waiting for your approval."
+    : state.questions.size
+      ? "Waiting for your answer."
+      : "";
+  const paused = goal && !["active", "complete"].includes(goal.status);
+  const summary = concise(report);
+  const stopped =
+    session.turnStatus === "failed"
+      ? "The last run failed."
+      : session.turnStatus === "interrupted"
+        ? "Work was interrupted."
+        : "";
+  if (!state.connected)
+    current.unshift("Disconnected. Showing the last known progress.");
+  else if (waiting) current.unshift(waiting);
+  else if (!state.streaming) {
+    if (stopped) current.push(stopped);
+    else if (paused) current.push(goalStatusMeta(goal.status).label);
+    else if (goal?.status === "complete") current.push("Goal complete.");
+    else current.push("No work running.");
+  } else if (!current.length) {
+    const latest = summary && !/^[-*] \[[ xX]\]/m.test(summary) ? summary : "";
+    current.push(
+      latest ||
+        concise(plan?.explanation) ||
+        concise(goal?.objective) ||
+        "Working on your request…",
+    );
+  }
+  if (!done.length && !plan?.steps?.length && !next.length) {
+    if (goal?.status === "complete" && goal.objective)
+      done.push(concise(goal.objective));
+    else if (
+      !state.streaming &&
+      !paused &&
+      !waiting &&
+      !stopped &&
+      summary &&
+      items.at(-1) === update
+    )
+      done.push(summary);
+  }
+  return [
+    ["now", "Happening now", current, ""],
+    ["done", "Done", done, "No completed steps reported."],
+    [
+      "next",
+      "Still to do",
+      next,
+      done.length && plan?.steps?.length && !state.streaming && !stopped
+        ? "All planned steps complete."
+        : "No pending steps listed.",
+    ],
+  ];
+}
+
+function drawActivity(session) {
+  for (const [key, heading, entries, empty] of activitySummary(session)) {
+    let section = body.querySelector('[data-activity="' + key + '"]');
+    if (!section) {
+      section = element("section", "");
+      section.dataset.activity = key;
+      element("h3", heading, section).prepend(
+        goalBarBadge.querySelector("svg").cloneNode(true),
+      );
+      element("div", "", section).className = "plan-markdown";
+    }
+    let icon = "idle";
+    if (key === "done" && entries.length) icon = "complete";
+    if (key === "now" && state.connected) {
+      if (pendingItems().length || state.questions.size) icon = "paused";
+      else if (state.streaming) icon = "active";
+      else if (session.goal && session.goal.status !== "active")
+        icon = goalStatusMeta(session.goal.status).cls;
+    }
+    section.firstElementChild.className = "goal-indicator " + icon;
+    const content = section.lastElementChild;
+    const signature = JSON.stringify([entries, empty]);
+    if (content.activitySignature === signature) continue;
+    const hadSignature = content.activitySignature !== undefined;
+    content.activitySignature = signature;
+    content.replaceChildren();
+    if (hadSignature) bumpEl(content, "activity-swap");
+    if (!entries.length) {
+      element("p", empty, content).className = "activity-empty";
+      continue;
+    }
+    const append = (lines, parent) => {
+      const list = element("ul", "", parent);
+      for (const text of lines)
+        element("li", "", list).innerHTML = renderMarkdown(text);
+    };
+    if (entries.length === 1) content.innerHTML = renderMarkdown(entries[0]);
+    else append(entries.slice(0, 3), content);
+    if (entries.length > 3) {
+      const details = element("details", "", content);
+      element("summary", "Show " + (entries.length - 3) + " more", details);
+      append(entries.slice(3), details);
+    }
+  }
+}
+
 function drawLive() {
   const s = activeSession();
+  if (view === "Activity") return drawActivity(s);
   const calls = s.items.flatMap((i) => i.calls || []);
   const focus = [...body.querySelectorAll("button")].indexOf(
     document.activeElement,
@@ -108,7 +263,7 @@ function drawLive() {
   body.replaceChildren();
   if (view === "Inbox") {
     for (const item of pendingItems()) {
-      action("Approval · " + (item.command || item.title || s.title), () =>
+      action("Approval: " + (item.command || item.title || s.title), () =>
         leaveDesk(() => {
           const card = [
             ...transcriptEl.querySelectorAll("[data-approval-id]"),
@@ -119,13 +274,13 @@ function drawLive() {
       );
     }
     if (state.questions.size)
-      action("Answer questions · " + s.title, () =>
+      action("Answer questions: " + s.title, () =>
         leaveDesk(() => webQuestions.scrollIntoView()),
       );
     for (const other of attention())
       action(
         (other.status === "error" ? "Error" : "Input needed") +
-          " · " +
+          ": " +
           other.title,
         () => navigateSession(other),
       );
@@ -160,14 +315,14 @@ function drawLive() {
       ["Output", "output"],
       ["Context remaining", "remaining"],
     ]) {
-      element("p", label + " · " + (meter[key] ?? "—") + " tokens");
+      element("p", label + ": " + (meter[key] ?? "—") + " tokens");
     }
     const runs = calls.filter((c) => c.verb === "Ran");
     element("h3", "Loaded history");
     element(
       "p",
       runs.length +
-        " commands · " +
+        " commands, " +
         runs.filter((c) => c.meta?.some((m) => /^exit (?!0$)/.test(m))).length +
         " nonzero exits",
     );
@@ -185,65 +340,21 @@ function drawLive() {
           element(
             "p",
             other.title +
-              " · " +
+              " (" +
               other.meter.input +
-              " in · " +
+              " in, " +
               other.meter.output +
-              " out",
+              " out)",
           );
       }
     }
-  } else {
-    element("h3", s.title + " · " + (state.connected ? s.status : "offline"));
-    const plan = s.items.findLast((i) => i.type === "turn_plan");
-    for (const st of plan?.steps || [])
-      element("p", st.status + " · " + st.step);
-    for (const c of calls.filter((c) => c.startedAt)) {
-      const row = element("pre", "");
-      element("span", elapsedTime(c.startedAt), row).dataset.since =
-        c.startedAt;
-      row.append("  " + c.arg);
-    }
-    action(
-      "Working diff   +" + state.diffTotalAdd + "  −" + state.diffTotalDel,
-      () => leaveDesk(() => setDrawerOpen(true)),
-    );
-    element("h3", "Verification · detected commands");
-    const checks = new Map();
-    for (const c of calls) {
-      if (["Editing", "Edited"].includes(c.verb))
-        for (const v of checks.values()) v.stale = true;
-      if (
-        !["Ran", "Running"].includes(c.verb) ||
-        !/\b(test|check|build|lint|pytest|vitest|jest|tsc|typecheck|clippy)\b/.test(
-          c.arg,
-        )
-      )
-        continue;
-      const exit = c.meta?.find((m) => m.startsWith("exit "));
-      checks.set(c.arg, {
-        result: c.startedAt ? "Running" : exit || "Unknown",
-        stale: false,
-      });
-    }
-    if (!checks.size) element("p", "No check commands detected.");
-    for (const [cmd, v] of checks)
-      element(
-        "pre",
-        (v.stale ? "Edited since · " : "") + v.result + "  " + cmd,
-      );
-    element(
-      "p",
-      "Based on recorded file edits and command exits. External changes may be missing.",
-    );
-    element("h3", "Other sessions");
-    for (const other of sessionRows())
-      action((other.status || "recent") + " · " + other.title, () =>
-        navigateSession(other),
-      );
-    if (!sessionRows().length) element("p", "No other recent sessions here.");
   }
   body.scrollTop = scroll;
+  let deskIdx = 0;
+  for (const child of body.children) {
+    child.style.setProperty("--desk-i", String(deskIdx++));
+    child.classList.add("desk-item-in");
+  }
   if (focus >= 0)
     body.querySelectorAll("button")[focus]?.focus({ preventScroll: true });
 }
@@ -268,13 +379,14 @@ function replay() {
   const next = action("Next", () => step(1), bar);
   const label = element("h3", "");
   const detail = element("pre", "");
+  let lastReplayIndex = null;
   range.oninput = () => {
     const n = Number(range.value);
     const item = events[n];
     prev.disabled = n === 0;
     next.disabled = n === events.length - 1;
     label.textContent =
-      n + 1 + " / " + events.length + " · " + (item.verb || item.type);
+      n + 1 + " / " + events.length + " — " + (item.verb || item.type);
     detail.textContent = [
       item.arg,
       item.text,
@@ -282,12 +394,17 @@ function replay() {
       item.title,
       item.command,
       item.steps?.map((st) => st.step).join("\n"),
-      item.meta?.join(" · "),
+      item.meta?.join(", "),
       item.output,
       item.diff?.map((l) => l.s).join("\n"),
     ]
       .filter(Boolean)
       .join("\n");
+    if (lastReplayIndex !== null && lastReplayIndex !== n) {
+      bumpEl(label, "desk-note-bump");
+      bumpEl(detail, "replay-swap");
+    }
+    lastReplayIndex = n;
   };
   range.oninput();
 }
@@ -296,7 +413,10 @@ function manageContext() {
   element("h3", m.used + " / " + m.total + " tokens");
   const bar = element("progress", "");
   bar.max = 100;
-  bar.value = m.pct;
+  bar.value = 0;
+  requestAnimationFrame(() => {
+    bar.value = m.pct;
+  });
   action("Inspect context by source", () => {
     if (sendClientAction({ type: "send_message", text: "/context" })) {
       contextRequested = true;
@@ -330,13 +450,6 @@ desk.addEventListener("close", () => {
   if (desk.open) return;
   body.replaceChildren();
 });
-setInterval(() => {
-  if (!sessionReady || !state.connected || document.hidden) return;
-  if (desk.open && view === "Activity") {
-    for (const timer of body.querySelectorAll("[data-since]"))
-      timer.textContent = elapsedTime(Number(timer.dataset.since));
-  }
-}, 1000);
 setInterval(() => {
   if (sessionReady && state.connected && (!document.hidden || notifyRequests))
     sendClientAction({ type: "list_sessions" });

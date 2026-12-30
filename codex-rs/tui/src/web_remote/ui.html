@@ -144,6 +144,8 @@
 
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --ease-spring-soft: cubic-bezier(0.22, 1.28, 0.36, 1);
+    --ease-elastic: cubic-bezier(0.28, 1.72, 0.52, 0.94);
     --ease-snappy: cubic-bezier(0.2, 0.9, 0.3, 1);
     --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   }
@@ -477,44 +479,66 @@
   .session-item-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     min-width: 0;
   }
 
-  .status-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 9999px;
+  .status-token {
+    width: 13px;
+    height: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    background: var(--text-tertiary);
+    color: var(--text-tertiary);
     position: relative;
-    transition: background-color 180ms ease;
+    transition: color 180ms ease;
   }
 
-  .status-dot.connected,
-  .status-dot.done {
-    background: var(--green-dot);
+  .status-token svg {
+    width: 100%;
+    height: 100%;
   }
 
-  .status-dot.approval {
-    background: var(--amber-dot);
+  .status-token.connected,
+  .status-token.done {
+    color: var(--green-fg);
   }
 
-  .status-dot.running {
-    background: var(--blue-dot);
+  .status-token.approval,
+  .status-token.warn {
+    color: var(--amber-fg);
   }
 
-  .status-dot.disconnected {
-    background: var(--red-dot);
+  .status-token.running {
+    color: var(--blue-fg);
   }
 
-  .status-dot.idle {
-    background: var(--text-tertiary);
-    opacity: 0.5;
+  .status-token.disconnected,
+  .status-token.denied {
+    color: var(--red-fg);
   }
 
-  .status-dot.pop {
-    animation: pop-in 280ms var(--ease-spring) both;
+  .status-token.idle,
+  .status-token.muted {
+    color: var(--text-tertiary);
+  }
+
+  .status-token.running svg {
+    animation: spin-once 950ms linear infinite;
+  }
+
+  .status-token.pop svg {
+    animation: pop-in 240ms var(--ease-spring) both;
+  }
+
+  .status-token.done .token-check {
+    stroke-dasharray: 18;
+    stroke-dashoffset: 0;
+  }
+
+  .status-token.done.pop .token-check {
+    animation: draw-check 260ms var(--ease-out) both;
   }
 
   .session-item-title {
@@ -545,7 +569,7 @@
     gap: 6px;
     font-size: 11.5px;
     color: var(--text-tertiary);
-    padding-left: 14px;
+    padding-left: 20px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1014,7 +1038,10 @@
   .goal-status-badge {
     font-size: 11.5px;
     font-weight: 500;
-    padding: 1px 7px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 7px 1px 4px;
     border-radius: 9999px;
     flex-shrink: 0;
     background: var(--surface-subtle);
@@ -1034,29 +1061,32 @@
     color: var(--amber-fg);
   }
 
-  .goal-status-badge svg,
-  .goal-bar-left:has(.goal-status-badge.complete) > .status-dot {
-    display: none;
+  .goal-status-badge.complete {
+    background: var(--green-bg);
+    color: var(--green-fg);
   }
 
-  .goal-status-badge.complete svg {
+  .goal-indicator svg { color: var(--amber-dot); }
+  .goal-indicator.idle svg { color: var(--text-tertiary); }
+  .goal-indicator.active svg { color: var(--blue-dot); }
+  .goal-indicator.complete svg { color: var(--green-dot); }
+  .goal-indicator.active circle { opacity: 0.28; }
+  .goal-indicator path { display: none; }
+  .goal-indicator.active .goal-spinner,
+  .goal-indicator.complete .goal-check,
+  .goal-indicator.paused .goal-pause,
+  .goal-indicator.blocked .goal-alert,
+  .goal-indicator:is(.usage-limited, .budget-limited) .goal-clock {
     display: block;
-    color: var(--green-dot);
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .goal-status-badge.complete svg {
+    .goal-indicator.active svg {
+      animation: spin-once 950ms linear infinite;
+    }
+    .goal-indicator.complete svg {
       animation: pop-in 180ms var(--ease-spring);
     }
-  }
-
-  .goal-status-badge.complete {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding-left: 4px;
-    background: var(--green-bg);
-    color: var(--green-fg);
   }
 
   .goal-objective {
@@ -4634,6 +4664,23 @@
     cursor: pointer;
   }
   .remote-dialog button:disabled { opacity: .6; cursor: wait; }
+  #pairingForm .trust-browser {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  #pairingTrust {
+    width: 15px;
+    height: 15px;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    appearance: auto;
+    accent-color: var(--blue-fg);
+  }
+  #trustNote { font-size: 12px; line-height: 1.45; }
   .remote-dialog .pairing-later { background: transparent; color: var(--text-secondary); }
   .remote-dialog .pairing-later:hover { background: var(--surface-hover); }
   .remote-dialog #pairingError { color: var(--red-fg); }
@@ -4684,6 +4731,8 @@
     accent-color: var(--text-secondary);
   }
   .attachment-error { color: var(--red-fg); }
+
+/* workspace_motion.css */
 /* workspace.css */
 /* workspace_palette.css */
 </style>
@@ -4695,6 +4744,8 @@
   <form id="pairingForm">
     <label for="pairingCode">Pairing code</label>
     <input id="pairingCode" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required autofocus />
+    <label class="trust-browser"><input type="checkbox" id="pairingTrust" aria-describedby="trustNote" />Trust this browser for 30 days</label>
+    <p id="trustNote">Allows control of future sessions at this address. Use only on a private device.</p>
     <p id="pairingError" role="alert" hidden></p>
     <button id="pairingSubmit" type="submit">Pair browser</button>
     <button class="pairing-later" id="pairingLater" type="button">Keep drafting</button>
@@ -4750,7 +4801,9 @@
       <div class="host-meta">
         <div class="host-line">
           <button class="status-pill connected" id="connectionPill" type="button" title="Reconnect web remote">
-          <span class="status-dot connected" id="connectionDot"></span>
+          <span class="status-token connected" id="connectionDot" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path class="token-check" d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
+          </span>
           <span id="connectionLabel">Connected</span>
         </button>
           <span class="host-addr" id="sidebarHostAddr">0.0.0.0:9000</span>
@@ -4877,7 +4930,9 @@
       <div class="reconnect-inner">
         <div class="reconnect-content">
           <div class="reconnect-left">
-            <span class="status-dot approval"></span>
+            <span class="status-token warn" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5 13.8 12.8H2.2Z"/><line x1="8" y1="6.3" x2="8" y2="9.3"/><line x1="8" y1="11.2" x2="8.01" y2="11.2"/></svg>
+            </span>
             <span id="reconnectMessage">Reconnecting to Codey… You can keep drafting.</span>
           </div>
           <button class="reconnect-btn" id="reconnectNowBtn" type="button">
@@ -4895,11 +4950,14 @@
       <div class="goal-bar-inner">
         <div class="goal-bar-content">
           <div class="goal-bar-left">
-            <span class="status-dot idle" id="goalBarDot"></span>
-            <span class="goal-status-badge" id="goalBarBadge">
+            <span class="goal-status-badge goal-indicator" id="goalBarBadge">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="8" cy="8" r="6.5" />
-                <path d="m5 8 2 2 4-4" />
+                <path class="goal-spinner" d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5" />
+                <path class="goal-check" d="m5 8 2 2 4-4" />
+                <path class="goal-pause" d="M6.5 5.7v4.6m3-4.6v4.6" />
+                <path class="goal-alert" d="M8 4.8v3.5m-.05 2.7h.1" />
+                <path class="goal-clock" d="M8 4.5V8l2.5 1.5" />
               </svg>
               <span id="goalBarLabel">Active</span>
             </span>
@@ -4933,6 +4991,16 @@
         </div>
       </div>
       <div class="transcript-inner" id="transcript"></div>
+    </div>
+
+    <div class="scroll-latest-anchor">
+      <button class="scroll-latest-btn" id="scrollLatestBtn" type="button" aria-label="Scroll to latest" aria-hidden="true" tabindex="-1">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="8" y1="3" x2="8" y2="12.5" />
+          <polyline points="4.5,9 8,12.5 11.5,9" />
+        </svg>
+        <span id="scrollLatestLabel">Latest</span>
+      </button>
     </div>
 
     <div class="session-notice" id="sessionNotice" role="status" hidden></div>
@@ -5394,7 +5462,6 @@
   const goalPersistent = $('goalPersistent');
   const persistentToggleBtn = $('persistentToggleBtn');
   const goalBar = $('goalBar');
-  const goalBarDot = $('goalBarDot');
   const goalBarBadge = $('goalBarBadge');
   const goalBarObjective = $('goalBarObjective');
   const goalBarUsage = $('goalBarUsage');
@@ -5402,6 +5469,29 @@
   const sendBtn = $('sendBtn');
   const themeToggleBtn = $('themeToggleBtn');
   const themeLabel = $('themeLabel');
+  const scrollLatestBtn = $('scrollLatestBtn');
+
+  /* Microanimation tracking state */
+  const settledToolIds = new Set();
+  let prevDiffAdd = null;
+  let prevDiffDel = null;
+  let prevGoalCls = null;
+  let prevConnectedState = null;
+  let prevSessionCount = 0;
+  let lastHostCpuVal = null;
+  let lastHostMemVal = null;
+  let lastThemeOriginEl = null;
+  const planBodySwapped = new Set();
+  let lastPlansDrawerSelected = null;
+
+  function prefersReducedMotion() {
+    return document.documentElement.dataset.motion === 'reduced' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  function pulseEl(el) {
+    if (el && !prefersReducedMotion()) bumpEl(el, 'kbd-trigger');
+  }
 
   /* -------------------------------------------------------------------------
    * Helpers
@@ -5905,6 +5995,37 @@
     return '<svg class="disclosure-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
   }
 
+  const STATUS_TOKENS = {
+    running: '<circle cx="8" cy="8" r="5.5" opacity="0.22"/><path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5"/>',
+    done: '<path class="token-check" d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',
+    doneCircle: '<circle cx="8" cy="8" r="6.5"/><path class="token-check" d="m5 8 2 2 4-4"/>',
+    pending: '<rect x="3" y="3" width="10" height="10" rx="2.5"/>',
+    session: '<polyline points="4,5.5 7,8 4,10.5"/><line x1="8.5" y1="10.5" x2="12" y2="10.5"/>',
+    pause: '<circle cx="8" cy="8" r="6.5"/><path d="M6.5 5.7v4.6m3-4.6v4.6"/>',
+    approval: '<path d="M8 2.2 13 4.2v3.6c0 3-2 5.2-5 6-3-.8-5-3-5-6V4.2L8 2.2Z"/><line x1="8" y1="5.8" x2="8" y2="8.6"/><line x1="8" y1="10.6" x2="8.01" y2="10.6"/>',
+    warn: '<path d="M8 2.5 13.8 12.8H2.2Z"/><line x1="8" y1="6.3" x2="8" y2="9.3"/><line x1="8" y1="11.2" x2="8.01" y2="11.2"/>',
+    connected: '<path class="token-check" d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',
+    disconnected: '<line x1="4" y1="4" x2="12" y2="12"/><line x1="12" y1="4" x2="4" y2="12"/>',
+    denied: '<line x1="4" y1="4" x2="12" y2="12"/><line x1="12" y1="4" x2="4" y2="12"/>',
+    plan: '<path d="M4 2.5h5.5L12.5 5.5v8a1 1 0 0 1-1 1h-7.5a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/><polyline points="9.2,2.5 9.2,5.8 12.5,5.8"/>',
+  };
+
+  function statusTokenSvg(kind) {
+    const body = STATUS_TOKENS[kind] || STATUS_TOKENS.session;
+    return '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
+  }
+
+  function statusTokenHtml(kind, opts) {
+    const options = opts || {};
+    const tone = options.tone || (kind === 'session' ? 'muted' : kind === 'pending' ? 'idle' : kind);
+    const cls = 'status-token ' + escapeHtml(tone) + (options.pop ? ' pop' : '');
+    const aria = options.ariaLabel
+      ? ' role="img" aria-label="' + escapeHtml(options.ariaLabel) + '"'
+      : ' aria-hidden="true"';
+    const title = options.title ? ' title="' + escapeHtml(options.title) + '"' : '';
+    return '<span class="' + cls + '"' + aria + title + '>' + statusTokenSvg(kind) + '</span>';
+  }
+
   function branchSvg() {
     return '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6"/><path d="M11.5 7v1.5a2 2 0 0 1-2 2h-5"/></svg>';
   }
@@ -5922,22 +6043,56 @@
     return state.session;
   }
 
+  function updateScrollLatestPill(hasNew) {
+    if (!scrollLatestBtn) return;
+    const distance = transcriptScroll.scrollHeight - transcriptScroll.scrollTop - transcriptScroll.clientHeight;
+    const show = !welcomePane.hidden ? false : distance > 96;
+    scrollLatestBtn.classList.toggle('visible', show);
+    scrollLatestBtn.setAttribute('aria-hidden', String(!show));
+    scrollLatestBtn.tabIndex = show ? 0 : -1;
+    if (!show) {
+      scrollLatestBtn.classList.remove('has-new');
+    } else if (hasNew) {
+      scrollLatestBtn.classList.add('has-new');
+    }
+    const labelEl = $('scrollLatestLabel');
+    if (labelEl) labelEl.textContent = scrollLatestBtn.classList.contains('has-new') ? 'New activity' : 'Latest';
+  }
+
   function scrollToBottom(instant) {
     if (instant) {
       followTranscript = true;
       transcriptScroll.scrollTop = transcriptScroll.scrollHeight;
+      updateScrollLatestPill(false);
     } else if (followTranscript && !followFrame) {
       followFrame = requestAnimationFrame(() => {
         followFrame = 0;
         if (followTranscript) transcriptScroll.scrollTop = transcriptScroll.scrollHeight;
+        updateScrollLatestPill(false);
       });
+    } else if (!followTranscript) {
+      updateScrollLatestPill(true);
     }
   }
 
   transcriptScroll.addEventListener('scroll', () => {
     const distance = transcriptScroll.scrollHeight - transcriptScroll.scrollTop - transcriptScroll.clientHeight;
     followTranscript = distance <= 48;
+    updateScrollLatestPill(false);
   }, { passive: true });
+
+  if (scrollLatestBtn) {
+    scrollLatestBtn.addEventListener('click', () => {
+      followTranscript = true;
+      scrollLatestBtn.classList.remove('has-new');
+      const labelEl = $('scrollLatestLabel');
+      if (labelEl) labelEl.textContent = 'Latest';
+      transcriptScroll.scrollTo({
+        top: transcriptScroll.scrollHeight,
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    });
+  }
 
   transcriptScroll.addEventListener('wheel', (event) => {
     if (event.deltaY < 0 && transcriptScroll.scrollHeight > transcriptScroll.clientHeight) followTranscript = false;
@@ -6016,7 +6171,8 @@
 
   function updateSetting(key, value, toastMsg, toastIcon) {
     if (key === 'theme') {
-      applyTheme(value);
+      applyTheme(value, lastThemeOriginEl);
+      lastThemeOriginEl = null;
       renderSettingsPopover(false);
       if (toastMsg) showToast(toastMsg, toastIcon || (value === 'dark' ? 'moon' : 'sun'));
       return;
@@ -6161,6 +6317,7 @@
             renderHeader(false);
             showToast(val === 'remaining' ? 'Meters set to % remaining' : 'Meters set to % used', 'repeat');
           } else {
+            if (key === 'theme') lastThemeOriginEl = btn;
             updateSetting(key, val);
           }
         });
@@ -6199,11 +6356,42 @@
   /* -------------------------------------------------------------------------
    * Rendering
    * ---------------------------------------------------------------------- */
-  function applyTheme(theme) {
-    state.theme = theme === 'dark' ? 'dark' : 'light';
-    document.documentElement.setAttribute('data-theme', state.theme);
-    localStorage.setItem('codey-web-theme', state.theme);
-    themeLabel.textContent = state.theme === 'dark' ? 'Light theme' : 'Dark theme';
+  function applyTheme(theme, originEl) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    const commit = () => {
+      state.theme = next;
+      document.documentElement.setAttribute('data-theme', state.theme);
+      localStorage.setItem('codey-web-theme', state.theme);
+      themeLabel.textContent = state.theme === 'dark' ? 'Light theme' : 'Dark theme';
+    };
+    const changed = document.documentElement.getAttribute('data-theme') !== next;
+    if (changed && originEl && typeof document.startViewTransition === 'function' && !prefersReducedMotion()) {
+      const rect = originEl.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+      const vt = document.startViewTransition(commit);
+      vt.ready.then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 380,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          }
+        );
+      }).catch(() => {});
+      return;
+    }
+    commit();
   }
 
   function positionActivePill(instant) {
@@ -6232,6 +6420,10 @@
       ['Active', sessionReady ? [current] : []],
       ['Recent', state.recentSessions.filter((session) => session.id !== current.id)],
     ];
+    const totalVisible = groups.reduce((n, [, items]) => n + items.length, 0);
+    const shouldStagger = totalVisible > prevSessionCount;
+    prevSessionCount = totalVisible;
+    let rowIdx = 0;
     sessionListEl.innerHTML =
       '<div class="sidebar-active-pill' + (hadPill ? ' ready' : '') + '"' +
       (hadPill ? ` style="--pill-y:${prevY};--pill-h:${prevH};"` : '') + '></div>' +
@@ -6244,10 +6436,21 @@
               const active = s.id === current.id;
               const href = s.id ? sessionRoute(s.id) : '#/';
               const date = s.updatedAt ? new Date(s.updatedAt * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+              const staggerCls = shouldStagger ? ' session-stagger' : '';
+              const staggerStyle = shouldStagger ? ' style="--item-i:' + (rowIdx++) + ';"' : '';
+              const sStatus = active ? s.status : (s.status || 'idle');
+              const sToken = sStatus === 'running' ? 'running'
+                : sStatus === 'approval' ? 'pause'
+                : sStatus === 'done' ? 'doneCircle'
+                : sStatus === 'error' || sStatus === 'disconnected' ? 'disconnected'
+                : 'session';
+              const sOpts = sStatus === 'approval' ? { tone: 'approval' }
+                : sStatus === 'done' ? { tone: 'done' }
+                : undefined;
               return (
-                '<a class="session-item' + (active ? ' active' : '') + '" href="' + href + '"' + (active ? ' aria-current="page"' : '') + '>' +
+                '<a class="session-item' + (active ? ' active' : '') + staggerCls + '" href="' + href + '"' + (active ? ' aria-current="page"' : '') + staggerStyle + '>' +
                   '<div class="session-item-row">' +
-                    '<span class="status-dot ' + (active ? s.status : (s.status || 'idle')) + '"></span>' +
+                    statusTokenHtml(sToken, sOpts) +
                     '<span class="session-item-title">' + escapeHtml(s.title) + '</span>' +
                     (date ? '<span class="session-item-time">' + escapeHtml(date) + '</span>' : '') +
                   '</div>' +
@@ -6342,11 +6545,22 @@
 
     const addEl = diffToggleBtn.querySelector('.diff-add');
     const delEl = diffToggleBtn.querySelector('.diff-del');
-    if (addEl) addEl.textContent = '+' + state.diffTotalAdd;
-    if (delEl) delEl.textContent = '-' + state.diffTotalDel;
+    if (addEl) {
+      addEl.textContent = '+' + state.diffTotalAdd;
+      if (prevDiffAdd !== null && prevDiffAdd !== state.diffTotalAdd) bumpEl(addEl, 'num-bump');
+    }
+    if (delEl) {
+      delEl.textContent = '-' + state.diffTotalDel;
+      if (prevDiffDel !== null && prevDiffDel !== state.diffTotalDel) bumpEl(delEl, 'num-bump');
+    }
+    prevDiffAdd = state.diffTotalAdd;
+    prevDiffDel = state.diffTotalDel;
 
     connectionPill.className = 'status-pill ' + (state.connected ? 'connected' : 'disconnected');
-    connectionDot.className = 'status-dot ' + (state.connected ? 'connected' : 'disconnected');
+    connectionDot.className = 'status-token ' + (state.connected ? 'connected' : 'disconnected');
+    connectionDot.innerHTML = statusTokenSvg(state.connected ? 'connected' : 'disconnected');
+    if (prevConnectedState === false && state.connected) bumpEl(connectionDot, 'pop');
+    prevConnectedState = state.connected;
     connectionLabel.textContent = state.connected ? 'Connected' : (pairingRequired ? 'Pairing required' : 'Reconnecting');
     sidebarHostAddr.textContent = location.host;
     const cwdEl = document.querySelector('.host-cwd');
@@ -6369,13 +6583,13 @@
 
   function goalStatusMeta(status) {
     const s = String(status || 'active').toLowerCase();
-    if (s === 'active') return { cls: 'active', dot: 'running', label: 'Active' };
-    if (s === 'paused') return { cls: 'paused', dot: 'approval', label: 'Paused' };
-    if (s === 'blocked') return { cls: 'blocked', dot: 'approval', label: 'Stalled' };
-    if (s === 'usagelimited' || s === 'usage_limited') return { cls: 'usage-limited', dot: 'approval', label: 'Usage limited' };
-    if (s === 'budgetlimited' || s === 'budget_limited') return { cls: 'budget-limited', dot: 'approval', label: 'Budget limited' };
-    if (s === 'complete') return { cls: 'complete', dot: 'done', label: 'Complete' };
-    return { cls: '', dot: 'idle', label: status };
+    if (s === 'active') return { cls: 'active', label: 'Active' };
+    if (s === 'paused') return { cls: 'paused', label: 'Paused' };
+    if (s === 'blocked') return { cls: 'blocked', label: 'Stalled' };
+    if (s === 'usagelimited' || s === 'usage_limited') return { cls: 'usage-limited', label: 'Usage limited' };
+    if (s === 'budgetlimited' || s === 'budget_limited') return { cls: 'budget-limited', label: 'Budget limited' };
+    if (s === 'complete') return { cls: 'complete', label: 'Complete' };
+    return { cls: '', label: status };
   }
 
   function renderGoalBar() {
@@ -6394,8 +6608,9 @@
           month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
         }).format(new Date(state.resumeAt * 1000)) : 'Waiting for a reset time')
       : '';
-    goalBarDot.className = 'status-dot ' + meta.dot;
-    goalBarBadge.className = 'goal-status-badge ' + meta.cls;
+    goalBarBadge.className = 'goal-status-badge goal-indicator ' + meta.cls;
+    if (prevGoalCls !== null && prevGoalCls !== meta.cls) bumpEl(goalBarBadge, 'badge-swap');
+    prevGoalCls = meta.cls;
     $('goalBarLabel').textContent = meta.label;
     goalBarObjective.textContent = g.objective || '';
     goalBarUsage.textContent = resumeNote || g.usage || '';
@@ -6473,7 +6688,9 @@
       const timer = call.startedAt
         ? '<span data-tool-started="' + Number(call.startedAt) + '">' + elapsedTime(call.startedAt) + '</span>'
         : '';
-      return '<div class="trace-item' + (call.expanded ? ' expanded' : '') + callClass + '" data-tool-id="' + id + '">' +
+      const runCls = call.startedAt ? ' is-running' : '';
+      const settleCls = settledToolIds.has(call.id) ? ' just-settled' : '';
+      return '<div class="trace-item' + (call.expanded ? ' expanded' : '') + runCls + settleCls + callClass + '" data-tool-id="' + id + '">' +
         '<button class="trace-row" type="button" data-toggle-tool="' + id + '" aria-expanded="' + Boolean(call.expanded) + '">' +
           chevronSvg() +
           '<span class="trace-verb' + verbClass + '">' + escapeHtml(call.verb) + '</span>' +
@@ -6509,7 +6726,7 @@
         const done = step.status === 'completed';
         const status = done ? 'Completed' : (active ? 'In progress' : 'Pending');
         return '<div class="turn-plan-step' + (done ? ' completed' : (active ? ' in-progress' : '')) + '">' +
-          '<span class="status-dot ' + (done ? 'done' : (active ? 'running' : 'idle')) + '" role="img" aria-label="' + status + '" title="' + status + '"></span><span>' +
+          statusTokenHtml(done ? 'done' : (active ? 'running' : 'pending'), { ariaLabel: status, title: status }) + '<span>' +
           escapeHtml(step.step) + '</span></div>';
       }).join('') + '</div></div>';
     if (planRemainder.innerHTML !== html) planRemainder.innerHTML = html;
@@ -6646,7 +6863,7 @@
       if (item.type === 'working') {
         return (
           '<div class="working-indicator' + enterCls + '"' + enterStyle + '>' +
-            '<span class="status-dot running"></span>' +
+            statusTokenHtml('running') +
             '<span class="shimmer-label">' + escapeHtml(item.label || 'Thinking') + '</span>' +
           '</div>'
         );
@@ -6657,11 +6874,12 @@
         let label = 'Thought';
         if (item.duration === 'live') label = 'Thinking';
         else if (item.duration && item.duration !== 'done') label = 'Thought for ' + item.duration;
+        const liveCls = item.duration === 'live' ? ' is-live' : '';
         return (
-          '<div class="thinking-block' + (item.expanded ? ' expanded' : '') + enterCls + '" data-thinking-key="' + key + '"' + enterStyle + '>' +
+          '<div class="thinking-block' + (item.expanded ? ' expanded' : '') + liveCls + enterCls + '" data-thinking-key="' + key + '"' + enterStyle + '>' +
             '<button class="thinking-toggle" type="button" data-toggle-thinking="' + key + '" aria-expanded="' + Boolean(item.expanded) + '">' +
               chevronSvg() +
-              '<span>' + escapeHtml(label) + '</span>' +
+              '<span class="thinking-label">' + escapeHtml(label) + '</span>' +
             '</button>' +
             '<div class="accordion-shell"><div class="accordion-inner">' +
               '<div class="thinking-body">' + escapeHtml(item.text) + '</div>' +
@@ -6702,7 +6920,7 @@
           '<div class="plan-card' + enterCls + '" data-plan-key="' + key + '"' + enterStyle + '>' +
             '<div class="plan-card-head">' +
               '<span class="plan-card-title">' +
-                '<span class="status-dot ' + (item.awaitingDecision ? 'approval' : 'connected') + '"></span>' +
+                statusTokenHtml(item.awaitingDecision ? 'pause' : 'plan', { tone: item.awaitingDecision ? 'approval' : 'muted' }) +
                 '<span>Proposed plan</span>' +
                 (item.edited ? '<span class="plan-source-tag proposed">Edited</span>' : '') +
               '</span>' +
@@ -6713,7 +6931,7 @@
                 '<span id="' + planCopyId + '" style="display:none;">' + escapeHtml(item.markdown || '') + '</span>' +
               '</div>' +
             '</div>' +
-            '<div class="plan-card-body">' +
+            '<div class="plan-card-body' + (planBodySwapped.delete(key) ? ' plan-body-swap' : '') + '">' +
               (isEditing
                 ? '<textarea class="plan-editor-area" data-plan-editor="' + key + '">' + escapeHtml(item.draft != null ? item.draft : (item.markdown || '')) + '</textarea>' +
                   '<div class="plan-editor-actions">' +
@@ -6730,9 +6948,9 @@
       if (item.type === 'turn_plan') {
         const stepsHtml = (item.steps || []).map((st) => {
           const stKey = String(st.status || 'pending').toLowerCase();
-          const dotCls = stKey === 'completed' ? 'done' : stKey === 'inprogress' || stKey === 'in_progress' ? 'running' : 'idle';
+          const tokKind = stKey === 'completed' ? 'done' : stKey === 'inprogress' || stKey === 'in_progress' ? 'running' : 'pending';
           const rowCls = stKey === 'completed' ? 'completed' : stKey === 'inprogress' || stKey === 'in_progress' ? 'in-progress' : '';
-          return '<div class="turn-plan-step ' + rowCls + '"><span class="status-dot ' + dotCls + '"></span><span>' + escapeHtml(st.step || '') + '</span></div>';
+          return '<div class="turn-plan-step ' + rowCls + '">' + statusTokenHtml(tokKind) + '<span>' + escapeHtml(st.step || '') + '</span></div>';
         }).join('');
         return (
           '<div class="turn-plan-card' + enterCls + '" data-turn-plan="' + key + '"' + enterStyle + '>' +
@@ -6755,7 +6973,7 @@
             '<div class="trace-list">' +
               '<div class="trace-item">' +
                 '<div class="trace-row static">' +
-                  '<span class="status-dot ' + (item.decision === 'deny' ? 'disconnected' : 'done') + (justSettled ? ' pop' : '') + '"></span>' +
+                  statusTokenHtml(item.decision === 'deny' ? 'denied' : 'done', { pop: justSettled }) +
                   '<span class="trace-verb' + verbCls + '">' + escapeHtml(item.label || 'Resolved') + '</span>' +
                   '<span class="trace-arg">' + escapeHtml(item.command || item.title || '') + '</span>' +
                 '</div>' +
@@ -6787,7 +7005,7 @@
         return (
           '<div class="approval-card' + enterCls + '" data-approval-id="' + item.id + '"' + enterStyle + '>' +
             '<div class="approval-head">' +
-              '<span class="approval-title"><span class="status-dot approval"></span>' + escapeHtml(item.title || 'Approve command') + '</span>' +
+              '<span class="approval-title">' + statusTokenHtml('pause', { tone: 'approval' }) + escapeHtml(item.title || 'Approve command') + '</span>' +
               (item.cwd ? '<span class="approval-cwd">' + escapeHtml(item.cwd) + '</span>' : '') +
             '</div>' +
             (item.reason ? '<p class="approval-reason">' + escapeHtml(item.reason) + '</p>' : '') +
@@ -6826,6 +7044,8 @@
           /* ignore clipboard denial on non-HTTPS origins */
         }
         btn.classList.add('copied');
+        const copyHost = btn.closest('.code-block, .plan-card');
+        if (copyHost) bumpEl(copyHost, 'copy-flash');
         btn.innerHTML =
           '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
             '<path class="check-path" d="M3.5 8.5 6.5 11.5 12.5 4.5" />' +
@@ -6901,6 +7121,7 @@
         if (!item) return;
         item.editing = mode === 'edit';
         if (item.editing) item.draft = item.markdown || '';
+        planBodySwapped.add(key);
         renderTranscript(false);
       });
     });
@@ -7096,7 +7317,10 @@
         effortTrack.style.setProperty('--effort-pct', pct.toFixed(3) + '%');
         effortTrack.setAttribute('aria-valuenow', String(idx));
         effortTrack.setAttribute('aria-valuetext', chosen.label);
-        tickEls.forEach((tick, i) => tick.classList.toggle('passed', i <= idx));
+        tickEls.forEach((tick, i) => {
+          tick.classList.toggle('passed', i <= idx);
+          if (bump && i === idx) bumpEl(tick, 'just-passed');
+        });
         stepBtns.forEach((btn, i) => {
           btn.classList.toggle('active', i === idx);
           btn.classList.toggle('effort-persistent', i === idx && efforts[i].id === 'persistent');
@@ -7257,13 +7481,21 @@
     composerAttachments.querySelectorAll('.attach-chip-remove').forEach((btn) => {
       btn.addEventListener('click', () => {
         const chip = btn.closest('.attach-chip');
-        const index = state.attachments.findIndex((file) => file.key === chip.dataset.attachment);
-        if (index < 0) return;
-        const [removed] = state.attachments.splice(index, 1);
-        removed.xhr?.abort();
-        if (removed.id) fetch('/api/uploads/' + encodeURIComponent(removed.id), { method: 'DELETE' }).catch(() => {});
-        renderAttachments();
-        syncSendButton();
+        const key = chip.dataset.attachment;
+        const doRemove = () => {
+          const index = state.attachments.findIndex((file) => file.key === key);
+          if (index < 0) return;
+          const [removed] = state.attachments.splice(index, 1);
+          removed.xhr?.abort();
+          if (removed.id) fetch('/api/uploads/' + encodeURIComponent(removed.id), { method: 'DELETE' }).catch(() => {});
+          renderAttachments();
+          syncSendButton();
+        };
+        if (prefersReducedMotion()) doRemove();
+        else {
+          chip.classList.add('removing');
+          setTimeout(doRemove, 125);
+        }
       });
     });
   }
@@ -8251,6 +8483,7 @@
     }
     sendBtn.classList.remove('is-streaming');
     const willDisable = !ready || !hasContent || Boolean(uploadSubmission) || state.attachments.some((attachment) => !attachment.id);
+    if (state.lastSendDisabled && !willDisable) bumpEl(sendBtn, 'just-enabled');
     sendBtn.disabled = willDisable;
     state.lastSendDisabled = willDisable;
     const isSteer = state.streaming && !getPromptText().trimStart().startsWith('/');
@@ -8693,10 +8926,34 @@
     closeAutocomplete();
   }
 
+  function positionAcHighlight(instant) {
+    const hl = autocompletePopover.querySelector('.ac-highlight');
+    const selected = autocompletePopover.querySelector('.ac-item.selected');
+    if (!hl || !selected) {
+      if (hl) hl.classList.remove('ready');
+      return;
+    }
+    const prev = hl.style.transition;
+    if (instant) hl.style.transition = 'none';
+    hl.style.setProperty('--ac-y', selected.offsetTop + 'px');
+    hl.style.setProperty('--ac-h', selected.offsetHeight + 'px');
+    hl.classList.add('ready');
+    if (instant) {
+      void hl.offsetHeight;
+      hl.style.transition = prev;
+    }
+  }
+
   function renderAutocomplete() {
     const ac = state.autocomplete;
     const title = ac.kind === 'slash' ? 'Commands' : 'Files in ' + state.cwd;
+    const prevHl = autocompletePopover.querySelector('.ac-highlight');
+    const hadHl = Boolean(prevHl && prevHl.classList.contains('ready') && autocompletePopover.classList.contains('open'));
+    const prevY = prevHl ? prevHl.style.getPropertyValue('--ac-y') : '';
+    const prevH = prevHl ? prevHl.style.getPropertyValue('--ac-h') : '';
+    autocompletePopover.classList.add('has-highlight');
     autocompletePopover.innerHTML =
+      '<div class="ac-highlight' + (hadHl ? ' ready' : '') + '"' + (hadHl ? ` style="--ac-y:${prevY};--ac-h:${prevH};"` : '') + '></div>' +
       '<div class="ac-header">' + escapeHtml(title) + '</div>' +
       ac.items.map((item, idx) => (
         '<button class="ac-item' + (idx === ac.selected ? ' selected' : '') + '" type="button" data-ac-idx="' + idx + '">' +
@@ -8708,7 +8965,17 @@
 
     autocompletePopover.querySelectorAll('[data-ac-idx]').forEach((btn) => {
       btn.addEventListener('click', () => acceptAutocomplete(Number(btn.getAttribute('data-ac-idx'))));
+      btn.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse') return;
+        const idx = Number(btn.getAttribute('data-ac-idx'));
+        if (state.autocomplete.selected !== idx) {
+          state.autocomplete.selected = idx;
+          autocompletePopover.querySelectorAll('.ac-item').forEach((el, i) => el.classList.toggle('selected', i === idx));
+          positionAcHighlight(false);
+        }
+      });
     });
+    requestAnimationFrame(() => positionAcHighlight(!hadHl));
   }
 
   function acceptAutocomplete(idx) {
@@ -8787,6 +9054,7 @@
   });
 
   themeToggleBtn.addEventListener('click', () => {
+    lastThemeOriginEl = themeToggleBtn;
     updateSetting('theme', state.theme === 'dark' ? 'light' : 'dark');
   });
 
@@ -8855,8 +9123,10 @@
       );
     }).join('');
 
+    const viewerSwap = lastPlansDrawerSelected !== null && lastPlansDrawerSelected !== selected.id;
+    lastPlansDrawerSelected = selected.id;
     const viewerHtml =
-      '<div class="plan-drawer-viewer">' +
+      '<div class="plan-drawer-viewer' + (viewerSwap ? ' viewer-swap' : '') + '">' +
         '<div class="plan-card-head">' +
           '<span class="plan-card-title"><span>' + escapeHtml(selected.title || 'Plan') + '</span></span>' +
           '<div class="plan-card-tools">' +
@@ -8974,6 +9244,7 @@
       btn.addEventListener('mousedown', (e) => e.preventDefault());
       btn.addEventListener('click', (e) => {
         e.preventDefault();
+        bumpEl(btn, 'fmt-pop');
         applyFormatAction(btn.getAttribute('data-fmt'));
       });
     });
@@ -9378,6 +9649,7 @@
     if ($('pairingDialog').open || $('contextDialog').open || desk.open) return;
     if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.code === 'KeyK') {
       e.preventDefault();
+      pulseEl($('commandsButton'));
       openDesk('Commands');
       return;
     }
@@ -9441,15 +9713,15 @@
       return;
     }
     if (alt && !e.shiftKey) {
-      if (lower === 'n') { e.preventDefault(); createNewSession(); return; }
-      if (lower === 'd') { e.preventDefault(); setDrawerOpen(!state.drawerOpen); return; }
-      if (lower === 'p') { e.preventDefault(); setPlansDrawerOpen(!plansState.open); return; }
-      if (lower === 'u') { e.preventDefault(); meterToggleBtn.click(); return; }
-      if (lower === 'i') { e.preventDefault(); toggleMeterDisplay(); return; }
-      if (lower === 't') { e.preventDefault(); updateSetting('theme', state.theme === 'dark' ? 'light' : 'dark'); return; }
+      if (lower === 'n') { e.preventDefault(); pulseEl(newSessionBtn); createNewSession(); return; }
+      if (lower === 'd') { e.preventDefault(); pulseEl(diffToggleBtn); setDrawerOpen(!state.drawerOpen); return; }
+      if (lower === 'p') { e.preventDefault(); pulseEl(plansToggleBtn); setPlansDrawerOpen(!plansState.open); return; }
+      if (lower === 'u') { e.preventDefault(); pulseEl(meterToggleBtn); meterToggleBtn.click(); return; }
+      if (lower === 'i') { e.preventDefault(); pulseEl(meterToggleBtn); toggleMeterDisplay(); return; }
+      if (lower === 't') { e.preventDefault(); lastThemeOriginEl = themeToggleBtn; pulseEl(themeToggleBtn); updateSetting('theme', state.theme === 'dark' ? 'light' : 'dark'); return; }
       if (lower === 'c') { e.preventDefault(); updateSetting('density', state.settings.density === 'compact' ? 'comfortable' : 'compact', 'Density: ' + (state.settings.density === 'compact' ? 'Comfortable' : 'Compact')); return; }
-      if (lower === 'm') { e.preventDefault(); modelBtn.click(); return; }
-      if (lower === 'g') { e.preventDefault(); goalBtn.click(); return; }
+      if (lower === 'm') { e.preventDefault(); pulseEl(modelBtn); modelBtn.click(); return; }
+      if (lower === 'g') { e.preventDefault(); pulseEl(goalBtn); goalBtn.click(); return; }
       if (e.key === 'ArrowDown') { e.preventDefault(); scrollToBottom(true); return; }
     }
     if (alt && e.shiftKey && lower === 'm') {
@@ -9479,14 +9751,14 @@
     if (e.key === '?') { e.preventDefault(); setShortcutsOpen(!shortcutsBackdrop?.classList.contains('open')); return; }
     if (e.key === '[') { e.preventDefault(); toggleSidebar(); return; }
     if (e.key === '/') { e.preventDefault(); focusComposer('/'); return; }
-    if (lower === 'd') { e.preventDefault(); setDrawerOpen(!state.drawerOpen); return; }
-    if (lower === 'u') { e.preventDefault(); meterToggleBtn.click(); return; }
-    if (lower === 'i') { e.preventDefault(); toggleMeterDisplay(); return; }
-    if (lower === 't') { e.preventDefault(); updateSetting('theme', state.theme === 'dark' ? 'light' : 'dark'); return; }
+    if (lower === 'd') { e.preventDefault(); pulseEl(diffToggleBtn); setDrawerOpen(!state.drawerOpen); return; }
+    if (lower === 'u') { e.preventDefault(); pulseEl(meterToggleBtn); meterToggleBtn.click(); return; }
+    if (lower === 'i') { e.preventDefault(); pulseEl(meterToggleBtn); toggleMeterDisplay(); return; }
+    if (lower === 't') { e.preventDefault(); lastThemeOriginEl = themeToggleBtn; pulseEl(themeToggleBtn); updateSetting('theme', state.theme === 'dark' ? 'light' : 'dark'); return; }
     if (lower === 'j') { e.preventDefault(); scrollToBottom(true); return; }
     if (!pending) {
-      if (lower === 'n') { e.preventDefault(); createNewSession(); return; }
-      if (lower === 'p') { e.preventDefault(); setPlansDrawerOpen(!plansState.open); return; }
+      if (lower === 'n') { e.preventDefault(); pulseEl(newSessionBtn); createNewSession(); return; }
+      if (lower === 'p') { e.preventDefault(); pulseEl(plansToggleBtn); setPlansDrawerOpen(!plansState.open); return; }
       return;
     }
 
@@ -9566,6 +9838,7 @@
       goal: snap.goal || null,
       meter: snap.meter || EMPTY_METER,
       items: Array.isArray(snap.items) ? snap.items : [],
+      turnStatus: snap.turnStatus,
     };
     sessionReady = true;
     if (switched && previous.id && !state.recentSessions.some((session) => session.id === previous.id)) {
@@ -9615,7 +9888,7 @@
 
   function handleServerMessage(msg) {
     if (!msg || !msg.type) return;
-    if (!msg.type.endsWith('_delta')) refreshDesk();
+    if (!msg.type.endsWith('_delta') || (msg.type === 'assistant_delta' && desk.open && view === 'Activity')) refreshDesk();
     const s = activeSession();
 
     if (msg.type === 'snapshot') {
@@ -9682,6 +9955,7 @@
       return;
     }
     if (msg.type === 'turn_started') {
+      s.turnStatus = 'inProgress';
       state.streaming = true;
       s.status = 'running';
       if (!s.items.some((it) => it.type === 'working')) {
@@ -9694,6 +9968,7 @@
       return;
     }
     if (msg.type === 'turn_completed') {
+      s.turnStatus = msg.status;
       s.items = s.items.filter((it) => it.type !== 'working');
       s.items.filter((item) => item.type === 'tools').flatMap((item) => item.calls).forEach((call) => {
         if (call.startedAt) {
@@ -9711,7 +9986,7 @@
       renderSidebar();
       renderTranscript(false);
       syncSendButton();
-      if (state.drawerOpen || (desk.open && view === 'Activity')) fetchLiveDiff();
+      if (state.drawerOpen) fetchLiveDiff();
       return;
     }
     if (msg.type === 'thinking_delta') {
@@ -9781,8 +10056,12 @@
         if (last?.type === 'tools') last.calls.push(msg.call);
         else s.items.push({ key: nextKey('tools'), type: 'tools', calls: [msg.call] });
       }
+      if (msg.call?.id) {
+        settledToolIds.add(msg.call.id);
+        setTimeout(() => settledToolIds.delete(msg.call.id), 720);
+      }
       renderTranscript(false);
-      if ((state.drawerOpen || (desk.open && view === 'Activity')) && msg.type === 'tool_completed' && msg.call.kind === 'diff') fetchLiveDiff();
+      if (state.drawerOpen && msg.call.kind === 'diff') fetchLiveDiff();
       scrollToBottom();
       return;
     }
@@ -9906,8 +10185,10 @@
     }
     if (msg.type === 'turn_plan_updated' && msg.plan) {
       const idx = s.items.findIndex((item) => item.type === 'turn_plan');
-      if (idx < 0) s.items.push(msg.plan);
-      else s.items[idx] = msg.plan;
+      if (idx < 0 || idx < s.items.findLastIndex(item => item.type === 'user')) {
+        if (idx >= 0) s.items.splice(idx, 1);
+        s.items.push(msg.plan);
+      } else s.items[idx] = msg.plan;
       renderTranscript(false);
       scrollToBottom();
       return;
@@ -9969,13 +10250,19 @@
       if (!response.ok) return;
       const stats = await response.json();
       if (!state.connected || wsClient !== connection) return;
-      const update = (id, value) => {
+      const update = (id, value, prev) => {
         const available = Number.isFinite(value);
-        $(id).textContent = available ? value + '%' : '—';
-        $(id + 'Fill').style.setProperty('--usage', available ? Math.min(100, Math.max(0, value)) / 100 : 0);
+        const valEl = $(id);
+        const fillEl = $(id + 'Fill');
+        valEl.textContent = available ? value + '%' : '—';
+        if (available && prev !== null && prev !== value) bumpEl(valEl, 'host-stat-bump');
+        fillEl.style.setProperty('--usage', available ? Math.min(100, Math.max(0, value)) / 100 : 0);
+        fillEl.classList.toggle('tone-warn', available && value >= 75 && value < 90);
+        fillEl.classList.toggle('tone-crit', available && value >= 90);
+        return available ? value : null;
       };
-      update('hostCpu', stats.cpu);
-      update('hostMemory', stats.memory);
+      lastHostCpuVal = update('hostCpu', stats.cpu, lastHostCpuVal);
+      lastHostMemVal = update('hostMemory', stats.memory, lastHostMemVal);
       $('hostStats').hidden = !Number.isFinite(stats.cpu) && !Number.isFinite(stats.memory);
     } catch {
       /* The next poll can recover from a transient failure. */
@@ -9988,6 +10275,10 @@
   const pairingCode = $('pairingCode');
   const pairingError = $('pairingError');
   const pairingSubmit = $('pairingSubmit');
+  const pairingTrust = $('pairingTrust');
+  if (!window.isSecureContext) {
+    $('trustNote').textContent += ' This connection is unencrypted. Use HTTPS or an SSH tunnel before trusting this browser.';
+  }
 
   $('pairingLater').addEventListener('click', () => pairingDialog.close());
   $('pairingForm').addEventListener('submit', async (event) => {
@@ -9998,10 +10289,14 @@
       const response = await fetch('/api/pair', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: pairingCode.value }),
+        body: JSON.stringify({ code: pairingCode.value, trust: pairingTrust.checked }),
       });
       if (response.ok) {
         pairingCode.value = '';
+        pairingTrust.checked = false;
+        if (response.headers.get('x-codey-trust') === 'unavailable') {
+          showToast('Paired for this session only. Codey could not save browser trust.');
+        }
         await connectWebSocket(true);
         return;
       }
@@ -10016,6 +10311,7 @@
       pairingSubmit.disabled = false;
     }
     pairingError.hidden = false;
+    bumpEl(pairingDialog, 'shake');
     pairingCode.select();
   });
 
@@ -10044,6 +10340,9 @@
     let auth;
     try {
       auth = await fetch('/api/auth', { cache: 'no-store' });
+      if (auth.status === 401 && attempt === wsAttempt) {
+        auth = await fetch('/api/pair/restore', { method: 'POST', cache: 'no-store' });
+      }
     } catch {
       if (attempt === wsAttempt) retryWebSocket();
       return;
@@ -10087,6 +10386,7 @@
       if (wsClient !== ws) return;
       wsClient = null;
       state.connected = false;
+      refreshDesk();
       uploadSubmission = null;
       $('hostStats').hidden = true;
       contextRequested = false;

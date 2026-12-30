@@ -1058,6 +1058,7 @@ impl App {
         let options = |interacting, working_tip| ComposerRenderOptions {
             unfocused,
             max_height: Some(max_composer_height),
+            compact: side_pane::compact_composer(area.height),
             overlay_top: area.top(),
             floating_shortcuts: prepared.floating_shortcuts,
             working_tip,

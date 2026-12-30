@@ -675,8 +675,8 @@ async fn reconnect_reconciles_offscreen_pending_profile_before_restoring_permiss
     });
     let mut tui = crate::tui::test_support::make_test_tui()?;
     app.begin_reconnect();
-    // The displayed thread is editing /config when the connection returns.
-    for ch in "/co".chars() {
+    // The displayed thread is choosing /settings when the connection returns.
+    for ch in "/s".chars() {
         app.handle_tui_event(
             &mut tui,
             &mut session,
@@ -684,7 +684,8 @@ async fn reconnect_reconciles_offscreen_pending_profile_before_restoring_permiss
         )
         .await?;
     }
-    assert!(render_bottom_popup(&app.chat_widget, /*width*/ 80).contains("› /config"));
+    let menu = render_bottom_popup(&app.chat_widget, /*width*/ 80);
+    assert!(menu.contains("› /settings"), "{menu}");
     let connected = app.prepare_reconnect(&session).await?;
     app.finish_reconnect(
         &mut tui,
@@ -695,21 +696,21 @@ async fn reconnect_reconciles_offscreen_pending_profile_before_restoring_permiss
     )
     .await?;
     assert!(app.threads.pending_server_profiles.contains_key(&primary));
-    // Replay replaces the widget. Tab must still complete /config even though
-    // /compact now sorts first.
+    // Replay replaces the widget. Tab must still complete /settings even though
+    // /skills now sorts first.
     let menu = render_bottom_popup(&app.chat_widget, /*width*/ 80);
     let choices = menu
         .lines()
-        .filter(|line| line.contains("/compact") || line.contains("/config"))
+        .filter(|line| line.contains("/skills") || line.contains("/settings"))
         .map(str::trim_end)
         .collect::<Vec<_>>();
     assert_snapshot!(choices.join("\n"), @r"
-      /compact  summarize conversation to prevent hitting the context limit
-    › /config   configure Codex preferences
+      /skills      use skills to improve how Codex performs specific tasks
+    › /settings    open Codey settings
     ");
     app.handle_tui_event(&mut tui, &mut session, TuiEvent::Key(KeyCode::Tab.into()))
         .await?;
-    assert_eq!(app.chat_widget.composer_text_with_pending(), "/config ");
+    assert_eq!(app.chat_widget.composer_text_with_pending(), "/settings ");
 
     app.select_agent_thread(&mut tui, &mut session, primary)
         .await?;

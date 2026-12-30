@@ -22,13 +22,38 @@ fn rendered_line_text(line: &HyperlinkLine) -> String {
 }
 
 #[tokio::test]
+async fn short_inline_viewport_scrolls_the_draft_and_keeps_the_caret_visible() {
+    let mut app = make_test_app().await;
+    let draft = (1..=35)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    app.chat_widget.apply_external_edit(draft.clone());
+    for size in [Size::new(80, 24), Size::new(60, 12), Size::new(80, 24)] {
+        app.with_chat_widget_frame(size, size.width, |height, widget, _| {
+            assert!(height < size.height);
+            let area = ratatui::layout::Rect::new(0, 0, size.width, height);
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            widget.render(area, &mut buffer);
+            let (x, y) = widget.cursor_pos(area).expect("visible draft cursor");
+            assert!(area.contains((x, y).into()));
+            let row = (0..x)
+                .map(|col| buffer[(col, y)].symbol())
+                .collect::<String>();
+            assert!(row.ends_with("line 35"), "{row}");
+        });
+        assert_eq!(app.chat_widget.composer_text_with_pending(), draft);
+    }
+}
+
+#[tokio::test]
 async fn resize_reflow_preserves_configured_scrollback_beyond_the_visible_viewport() {
     let mut app = make_test_app().await;
     app.local_settings.tui.terminal_resize_reflow_max_rows = Some(32);
     app.transcript_cells = plain_history_cells(/*count*/ 64);
     let screen_size = Size::new(/*width*/ 80, /*height*/ 24);
     let chat_height = app.with_chat_widget_frame(
-        screen_size.width,
+        screen_size,
         app.inline_backdrop_width(screen_size.width),
         |height, _, _| height,
     );

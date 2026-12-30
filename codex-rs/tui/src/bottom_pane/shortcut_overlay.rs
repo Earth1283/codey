@@ -33,6 +33,7 @@ use ratatui::style::Stylize;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::Widget;
+use std::cell::Cell;
 use std::collections::HashMap;
 
 /// Guide shortcuts selected from keys available in the current composer.
@@ -536,20 +537,65 @@ fn footer_lines(width: usize) -> Vec<Line<'static>> {
     )
 }
 
-pub(super) fn render(props: &FooterProps, area: Rect, buf: &mut Buffer) {
-    let mut lines = guide_lines(props, area.width, usize::from(area.height));
-    let height = usize::from(area.height);
-    if lines.len() > height && height > 0 {
-        let mut footer = footer_lines(usize::from(area.width.max(/*other*/ 1)));
-        footer.truncate(height);
-        let body_height = height.saturating_sub(footer.len());
-        lines.truncate(body_height.saturating_sub(/*rhs*/ 1));
-        if body_height > 0 {
-            lines.push(Line::from("… resize to see all").dim());
+/// Only capture navigation while the last painted guide had multiple pages.
+#[derive(Default)]
+pub(super) struct GuidePages {
+    current: Cell<usize>,
+    count: Cell<usize>,
+}
+
+impl GuidePages {
+    pub(super) fn handle_key(&self, key: KeyEvent) -> bool {
+        let count = self.count.get();
+        if count <= 1 || !key.modifiers.is_empty() || key.kind == KeyEventKind::Release {
+            return false;
         }
-        lines.extend(footer);
+        let page = self.current.get();
+        self.current.set(match key.code {
+            KeyCode::Up | KeyCode::PageUp => page.saturating_sub(1),
+            KeyCode::Down | KeyCode::PageDown => (page + 1).min(count - 1),
+            _ => return false,
+        });
+        true
     }
-    Paragraph::new(lines).render(area, buf);
+
+    pub(super) fn render(&self, props: &FooterProps, area: Rect, buf: &mut Buffer) {
+        let height = usize::from(area.height);
+        let mut lines = guide_lines(props, area.width, height);
+        if lines.len() <= height || height < 2 {
+            self.count.set(1);
+            self.current.set(0);
+            if height == 1 {
+                lines = footer_lines(usize::from(area.width.max(1)));
+            }
+        } else {
+            // Replace the trailing spacer and customization hint with one fixed navigation row.
+            let width = usize::from(area.width.max(1));
+            let footer = footer_lines(width);
+            lines.truncate(lines.len().saturating_sub(footer.len() + 1));
+            let rows = height - 1;
+            let count = lines.len().div_ceil(rows).max(1);
+            let page = self.current.get().min(count - 1);
+            self.count.set(count);
+            self.current.set(page);
+            lines = lines.into_iter().skip(page * rows).take(rows).collect();
+            lines.resize(rows, Line::default());
+            let mut hint = Line::from(vec![
+                "↑/↓".fg(accent_color()),
+                format!(" page {}/{count}", page + 1).set_style(secondary_text_style()),
+            ]);
+            if count == 1 {
+                lines.extend(footer);
+            } else {
+                if footer.len() == 1 && hint.width() + 3 + footer[0].width() <= width {
+                    hint.push_span(" · ".dim());
+                    hint.extend(footer.into_iter().flat_map(|line| line.spans));
+                }
+                lines.push(hint);
+            }
+        }
+        Paragraph::new(lines).render(area, buf);
+    }
 }
 
 #[cfg(test)]

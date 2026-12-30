@@ -1828,7 +1828,7 @@ impl App {
         // Rebuild it once when returning to a content-height chat viewport.
         let restoring_inline_viewport = !tui.is_alt_screen_active()
             && tui.terminal.viewport_area.height == screen_size.height
-            && self.with_chat_widget_frame(screen_size.width, width, |height, _, _| height)
+            && self.with_chat_widget_frame(screen_size, width, |height, _, _| height)
                 < screen_size.height;
         if !dashboard_visible && (dashboard_was_visible || restoring_inline_viewport) {
             self.schedule_immediate_resize_reflow(tui);
@@ -1838,8 +1838,7 @@ impl App {
         self.chat_widget.begin_steer_hint_draw();
         let mut rendered_area = Rect::default();
         let mut welcome = None;
-        let viewport = screen_size.width;
-        self.with_chat_widget_frame(viewport, width, |height, chat_widget, hint| {
+        self.with_chat_widget_frame(screen_size, width, |height, chat_widget, hint| {
             let desired_height = if dashboard_visible {
                 screen_size.height
             } else {
@@ -1885,7 +1884,7 @@ impl App {
 
     fn with_chat_widget_frame<T>(
         &self,
-        viewport_width: u16,
+        screen_size: Size,
         width: u16,
         render: impl FnOnce(
             u16,
@@ -1893,6 +1892,7 @@ impl App {
             Option<(model_welcome::Offer, &crate::bottom_pane::ComposerGap)>,
         ) -> T,
     ) -> T {
+        let viewport_width = screen_size.width;
         let footer = self.scrollback_cycle_footer(width);
         let hint_width = usize::from(self.chat_widget.history_wrap_width(width));
         let offer = self
@@ -1902,16 +1902,18 @@ impl App {
             needs_separator: true,
             ..Default::default()
         };
-        let options = match &footer {
-            Some(footer) => crate::bottom_pane::ComposerRenderOptions {
-                footer: Some(footer),
-                command_popup_placement: crate::bottom_pane::CommandPopupPlacement::Hidden,
-                ..Default::default()
+        let compact = side_pane::compact_composer(screen_size.height);
+        let options = crate::bottom_pane::ComposerRenderOptions {
+            compact,
+            max_height: compact.then(|| side_pane::composer_height_limit(screen_size.height)),
+            footer: footer.as_ref(),
+            composer_gap: offer.as_ref().map(|_| &gap),
+            command_popup_placement: if footer.is_some() {
+                crate::bottom_pane::CommandPopupPlacement::Hidden
+            } else {
+                crate::bottom_pane::CommandPopupPlacement::AboveComposer
             },
-            None => crate::bottom_pane::ComposerRenderOptions {
-                composer_gap: offer.as_ref().map(|_| &gap),
-                ..Default::default()
-            },
+            ..Default::default()
         };
         let chat_widget = self.chat_widget.as_renderable_with_options(
             options,

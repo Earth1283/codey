@@ -133,7 +133,7 @@ impl WidgetRef for &WelcomeWidget {
         lines.push(Line::from(vec![
             "  ".into(),
             "Welcome to ".into(),
-            "ClosedAI CodeY".bold(),
+            "ClosedAI Codey".bold(),
             ", your terminal coding agent".into(),
         ]));
 

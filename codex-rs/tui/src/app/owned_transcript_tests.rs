@@ -438,9 +438,9 @@ async fn shortcut_action_list_leaves_room_for_the_owned_transcript() -> Result<(
         .filter(|row| {
             row.contains("Conversation remains visible")
                 || row.contains("Keyboard shortcuts")
-                || row.contains("resize to see all")
+                || row.contains("↑/↓ page")
                 || row.contains("/keymap customize")
-                || row.contains("Ask CodeY")
+                || row.contains("Ask Codey")
                 || row.contains("esc close")
         })
         .collect::<Vec<_>>()
@@ -448,9 +448,8 @@ async fn shortcut_action_list_leaves_room_for_the_owned_transcript() -> Result<(
     insta::assert_snapshot!(visible_lines, @"
     Conversation remains visible
       Keyboard shortcuts
-      … resize to see all
-      /keymap customize
-    › Ask CodeY to do anything
+      ↑/↓ page 1/3 · /keymap customize
+    › Ask Codey to do anything
       ? / esc close
     ");
 
@@ -464,6 +463,72 @@ async fn shortcut_action_list_leaves_room_for_the_owned_transcript() -> Result<(
     assert!(screen.contains("Conversation remains visible"));
     assert!(screen.contains("Keyboard unavailable"));
 
+    tui.set_owned_screen(/*owned*/ false)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn compact_guide_pages_through_all_groups_and_resets_when_reopened() -> Result<()> {
+    let mut app = crate::app::test_support::make_test_app().await;
+    attach_thread(&mut app, ThreadId::new());
+    let mut tui = crate::tui::test_support::make_test_tui()?;
+    tui.set_owned_screen(/*owned*/ true)?;
+    let size = Size::new(/*width*/ 80, /*height*/ 24);
+    tui.terminal.resize(size)?;
+    app.chat_widget.handle_key_event(KeyCode::Char('?').into());
+    let paint = |app: &mut App, tui: &mut tui::Tui| -> Result<String> {
+        app.render_owned_transcript(tui, size)?;
+        Ok(buffer_text(
+            crate::custom_terminal::test_support::last_rendered_buffer(&tui.terminal),
+        ))
+    };
+    let first = paint(&mut app, &mut tui)?;
+    assert!(first.contains("Compose") && first.contains("Session"));
+    assert!(first.contains("↑/↓ page 1/2"));
+    let cursor = tui.terminal.last_known_cursor_pos;
+    for (key, expected) in [
+        (KeyCode::Down, "Top / latest"),
+        (KeyCode::PageUp, "Compose"),
+        (KeyCode::PageDown, "Top / latest"),
+    ] {
+        assert!(app.chat_widget.handle_shortcut_guide_event(
+            &TuiEvent::Key(key.into()),
+            /*guide_owns_input*/ true,
+        ));
+        let screen = paint(&mut app, &mut tui)?;
+        assert!(screen.contains(expected), "{screen}");
+        assert!(screen.contains("esc close"));
+        assert_eq!(tui.terminal.last_known_cursor_pos, cursor);
+    }
+    app.chat_widget.handle_key_event(KeyCode::Esc.into());
+    app.chat_widget.handle_key_event(KeyCode::Char('?').into());
+    assert!(paint(&mut app, &mut tui)?.contains("↑/↓ page 1/2"));
+    tui.set_owned_screen(/*owned*/ false)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn short_panes_reclaim_two_rows_and_keep_the_draft_cursor_on_resize() -> Result<()> {
+    let mut app = crate::app::test_support::make_test_app().await;
+    attach_thread(&mut app, ThreadId::new());
+    let mut tui = crate::tui::test_support::make_test_tui()?;
+    tui.set_owned_screen(/*owned*/ true)?;
+    let draft = "one\ntwo";
+    app.chat_widget.apply_external_edit(draft.into());
+    let mut heights = Vec::new();
+    for rows in [26, 24, 26] {
+        let size = Size::new(/*width*/ 80, rows);
+        tui.terminal.resize(size)?;
+        heights.push(app.render_owned_transcript(&mut tui, size)?.height);
+        let cursor = tui.terminal.last_known_cursor_pos;
+        let screen = buffer_text(crate::custom_terminal::test_support::last_rendered_buffer(
+            &tui.terminal,
+        ));
+        assert_eq!(screen.lines().nth(usize::from(cursor.y)), Some("  two"));
+        assert_eq!(cursor.x, 5);
+        assert_eq!(app.chat_widget.composer_text_with_pending(), draft);
+    }
+    assert_eq!(heights, [heights[1] + 2, heights[1], heights[1] + 2]);
     tui.set_owned_screen(/*owned*/ false)?;
     Ok(())
 }
@@ -702,6 +767,7 @@ async fn owned_details_keep_the_composer_cursor_and_screen() -> Result<()> {
     let expected_cursor = app
         .chat_widget
         .bottom_pane_renderable(crate::bottom_pane::ComposerRenderOptions {
+            compact: true,
             command_popup_placement: crate::bottom_pane::CommandPopupPlacement::Overlay,
             composer_gap: Some(&crate::bottom_pane::ComposerGap::default()),
             ..Default::default()
@@ -1924,8 +1990,8 @@ async fn slash_picker_overlays_history_without_moving_the_transcript_or_composer
         let before =
             crate::custom_terminal::test_support::last_rendered_buffer(&tui.terminal).clone();
 
-        // Suggestions may cover the gap, but not the single-line composer's top padding.
-        let composer_y = cursor.y.saturating_sub(/*rhs*/ 1);
+        // The compact prompt starts on the same row as the cursor.
+        let composer_y = cursor.y;
         // Changing the token reopens the menu dismissed above.
         app.chat_widget.apply_external_edit("/mo".to_string());
         app.chat_widget.apply_external_edit("/m".to_string());

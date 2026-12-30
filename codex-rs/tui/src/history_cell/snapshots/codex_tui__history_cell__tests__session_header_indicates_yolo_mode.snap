@@ -4,6 +4,6 @@ assertion_line: 1885
 expression: rendered
 ---
 
-  >_ ClosedAI CodeY (vtest)
+  >_ ClosedAI Codey (vtest)
      /tmp/project
   permissions: YOLO mode

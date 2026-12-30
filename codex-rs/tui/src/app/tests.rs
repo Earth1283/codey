@@ -491,7 +491,7 @@ async fn chat_widget_frame_reuses_active_cell_height_across_frame_passes() {
     );
     let width = 80;
     app.with_chat_widget_frame(
-        width,
+        Size::new(width, /*height*/ 24),
         app.inline_backdrop_width(width),
         |desired_height, chat_widget, _| {
             let area = Rect::new(/*x*/ 0, /*y*/ 0, width, desired_height);
@@ -9081,7 +9081,7 @@ async fn ctrl_l_preserves_the_transcript_and_draft_after_clearing_the_screen() -
     let compact = transcript_composer::buffer_text(
         crate::custom_terminal::test_support::last_rendered_buffer(&tui.terminal),
     );
-    assert!(compact.contains("ClosedAI CodeY"));
+    assert!(compact.contains("ClosedAI Codey"));
     assert!(compact.contains("New exchange"));
     assert!(!compact.contains("Earlier exchange"));
     let ctrl_t = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
@@ -9216,7 +9216,7 @@ pub(super) async fn make_test_app_with_channels() -> (
             pending_update_action: None,
             daemon_restart: None,
             remote_control_pending: false,
-            web_remote: crate::web_remote::WebRemoteBridge::new(app_event_tx.clone()),
+            web_remote: crate::web_remote::WebRemoteBridge::new(app_event_tx),
             pending_shutdown_exit_thread_id: None,
             windows_sandbox: WindowsSandboxState::default(),
             threads: Default::default(),

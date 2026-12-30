@@ -583,7 +583,10 @@ impl App {
         }
         match &notification {
             ServerNotification::ServerRequestResolved(notification) => {
-                self.web_remote.note_question_request_resolved(&notification.thread_id, &notification.request_id);
+                self.web_remote.note_question_request_resolved(
+                    &notification.thread_id,
+                    &notification.request_id,
+                );
                 let notification_thread_id =
                     codex_protocol::ThreadId::from_string(&notification.thread_id).ok();
                 self.startup_events.retain(|event| {

@@ -16,18 +16,24 @@
   font-size: 12px;
   transition:
     background-color 160ms ease,
-    transform 180ms var(--ease-spring);
+    color 160ms ease,
+    box-shadow 180ms ease,
+    transform 190ms var(--ease-spring);
 }
 .workspace-links button:hover {
   background: var(--surface-hover);
   color: var(--text);
+  transform: translateY(-0.5px);
 }
 .workspace-links button:active {
-  transform: scale(0.96);
+  transform: scale(0.94);
 }
 .workspace-links .waiting {
   color: var(--amber-fg);
   background: var(--amber-bg);
+}
+.workspace-links .count-bump {
+  animation: pill-text-bump 240ms var(--ease-spring);
 }
 #commandsButton {
   margin-left: auto;
@@ -49,7 +55,21 @@
 #workspaceDialog[open] {
   display: flex;
   flex-direction: column;
-  animation: desk-in 190ms var(--ease-out);
+  animation: desk-in 240ms var(--ease-spring-soft);
+}
+#workspaceDialog[open]::backdrop {
+  backdrop-filter: blur(3px);
+  animation: desk-backdrop-in 200ms var(--ease-out);
+}
+#workspaceBack,
+#workspaceClose {
+  transition: transform 200ms var(--ease-spring), background-color 140ms ease;
+}
+#workspaceBack:hover {
+  transform: translateX(-2px);
+}
+#workspaceClose:hover {
+  transform: rotate(90deg) scale(1.06);
 }
 #workspaceDialog[data-view="Preview"] {
   width: min(78rem, calc(100vw - 24px));
@@ -130,22 +150,114 @@
   height: 56dvh;
   margin: 12px auto 0;
   border: 1px solid var(--border);
-  transition: width 240ms var(--ease-out);
+  transition: width 320ms var(--ease-spring-soft), opacity 220ms var(--ease-out);
 }
 #workspaceBody iframe:not([hidden]) {
   display: block;
+  animation: desk-item-in 240ms var(--ease-out);
 }
-@keyframes desk-in {
+#workspaceBody .preview-active {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+}
+#workspaceBody .preview-active:hover {
+  background: var(--btn-primary-hover);
+}
+#workspaceBody progress {
+  transition: opacity 200ms ease;
+}
+.desk-item-in {
+  animation: desk-item-in 220ms var(--ease-out) both;
+  animation-delay: calc(min(var(--desk-i, 0), 8) * 24ms);
+}
+.activity-swap {
+  animation: title-swap 240ms var(--ease-out);
+}
+.replay-swap {
+  animation: title-swap 200ms var(--ease-out);
+}
+.desk-note-bump {
+  animation: pill-text-bump 220ms var(--ease-spring);
+}
+@keyframes desk-item-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.985);
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes desk-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes desk-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.003);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   #workspaceDialog[open],
+  #workspaceDialog[open]::backdrop,
   #workspaceDialog *,
   .workspace-links button {
-    animation: none;
-    transition: none;
+    animation: none !important;
+    transition: none !important;
   }
+}
+html[data-motion="reduced"] #workspaceDialog[open],
+html[data-motion="reduced"] #workspaceDialog[open]::backdrop,
+html[data-motion="reduced"] #workspaceDialog *,
+html[data-motion="reduced"] .workspace-links button {
+  animation: none !important;
+  transition: none !important;
+}
+
+#workspaceDialog[data-view="Activity"] #workspaceBody {
+  padding: 0 20px;
+}
+#workspaceBody [data-activity] {
+  padding: 16px 0;
+  overflow-wrap: anywhere;
+}
+#workspaceBody [data-activity] + section {
+  border-top: 1px solid var(--border);
+}
+#workspaceBody [data-activity] > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+#workspaceBody [data-activity] .plan-markdown {
+  padding-left: 22px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+#workspaceBody [data-activity] p:not(.activity-empty) {
+  color: var(--text);
+}
+#workspaceBody [data-activity] :is(p, ul, ol) {
+  margin: 0;
+}
+[data-activity] .activity-empty,
+[data-activity] summary {
+  color: var(--text-secondary);
+}
+[data-activity] summary {
+  cursor: pointer;
+  margin-top: 6px;
+  font-size: 12px;
 }

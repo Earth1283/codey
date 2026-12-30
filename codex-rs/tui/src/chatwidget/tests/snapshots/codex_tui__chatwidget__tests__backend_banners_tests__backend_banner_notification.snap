@@ -9,7 +9,7 @@ expression: "normalize_snapshot_paths(render_bottom_popup(&chat, 70))"
 
   Press a number to choose
 
-› Ask CodeY to do anything
+› Ask Codey to do anything
 
   test-model-a default · /tmp/project
   ? for shortcuts

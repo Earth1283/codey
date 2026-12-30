@@ -54,18 +54,30 @@ function palette() {
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "Results");
   const footer = element("footer", "");
+  const keycaps = new Map();
   for (const [key, verb] of [
     ["↵", "run"],
     ["Tab", "complete"],
     ["↑↓", "move"],
   ]) {
     const hint = element("span", "", footer);
-    element("kbd", key, hint);
+    const kbd = element("kbd", key, hint);
+    keycaps.set(key, kbd);
     hint.append(verb);
   }
   let expanded = false;
   let selected = -1;
   let rows = [];
+  let highlight = null;
+  function pulseKeycap(key) {
+    const el = keycaps.get(key);
+    if (!el) return;
+    el.classList.remove("kbd-active");
+    void el.offsetWidth;
+    el.classList.add("kbd-active");
+    clearTimeout(el._kTimer);
+    el._kTimer = setTimeout(() => el.classList.remove("kbd-active"), 160);
+  }
   const toggle = action(
     "All commands",
     () => {
@@ -77,7 +89,21 @@ function palette() {
     footer,
   );
 
-  function choose(index) {
+  function positionHighlight(instant) {
+    if (!highlight || !rows.length || selected < 0) return;
+    const option = rows[selected].option;
+    const prev = highlight.style.transition;
+    if (instant) highlight.style.transition = "none";
+    highlight.style.setProperty("--hl-y", option.offsetTop + "px");
+    highlight.style.setProperty("--hl-h", option.offsetHeight + "px");
+    highlight.classList.add("ready");
+    if (instant) {
+      void highlight.offsetHeight;
+      highlight.style.transition = prev;
+    }
+  }
+
+  function choose(index, instant = false) {
     if (!rows.length) return;
     rows[selected]?.option.setAttribute("aria-selected", "false");
     selected = (index + rows.length) % rows.length;
@@ -91,6 +117,7 @@ function palette() {
         ? item.label.slice(input.value.length)
         : "";
     ghost.scrollLeft = input.scrollLeft;
+    positionHighlight(instant);
   }
 
   function addGroup(name, items) {
@@ -114,6 +141,8 @@ function palette() {
         list,
       );
       option.id = "palette-option-" + index;
+      option.className = "palette-row-in";
+      option.style.setProperty("--row-i", String(index));
       option.tabIndex = -1;
       option.setAttribute("role", "option");
       option.setAttribute("aria-selected", "false");
@@ -129,6 +158,9 @@ function palette() {
   function render() {
     const query = input.value.trim().toLowerCase();
     list.replaceChildren();
+    highlight = element("div", "", list);
+    highlight.className = "palette-highlight";
+    highlight.setAttribute("aria-hidden", "true");
     list.scrollTop = 0;
     rows = [];
     selected = -1;
@@ -166,7 +198,8 @@ function palette() {
       addGroup("Suggested", suggestions.slice(0, 4 - rows.length));
     }
     if (!rows.length) element("p", "No matching commands or sessions", list);
-    choose(0);
+    choose(0, true);
+    requestAnimationFrame(() => positionHighlight(true));
   }
   input.oninput = render;
   input.onscroll = () => {
@@ -176,10 +209,12 @@ function palette() {
     if (e.isComposing || !rows.length) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
+      pulseKeycap("↑↓");
       choose(selected + (e.key === "ArrowDown" ? 1 : -1));
       rows[selected].option.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
       e.preventDefault();
+      pulseKeycap("↵");
       rows[selected].option.click();
     } else if (
       e.key === "Tab" &&
@@ -187,6 +222,7 @@ function palette() {
       input.value !== rows[selected].item.label
     ) {
       e.preventDefault();
+      pulseKeycap("Tab");
       input.value = rows[selected].item.label;
       render();
     }

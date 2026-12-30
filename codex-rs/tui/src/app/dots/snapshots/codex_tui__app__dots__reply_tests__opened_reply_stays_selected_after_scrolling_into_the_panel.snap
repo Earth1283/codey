@@ -4,6 +4,25 @@ expression: "timestamps.replace_all(&screens.join(\"\\n---\\n\"), \"[time]\")"
 ---
 owned=true, 80x18
 
+    [time] dot │ Question 3?
+
+    [time] dot │ Question 4?
+
+    [time] dot │ Question 5?
+
+────────────────────────────────────────────────────────────────────────────────
+    [time] dot › Question 6?
+
+    [time] dot │ Question 7?
+
+    [time] dot │ Question 8?
+
+  Replies · Loading… · Esc back
+›
+  Juniper
+---
+owned=true, 80x16
+
     [time] dot │ Question 4?
 
     [time] dot │ Question 5?
@@ -16,26 +35,7 @@ owned=true, 80x18
 
     [time] dot │ Question 8?
   Replies · Loading… · Esc back
-
 ›
-
-  Juniper
----
-owned=true, 80x16
-
-    [time] dot │ Question 5?
-
-    [time] dot │ Question 6?
-
-────────────────────────────────────────────────────────────────────────────────
-    [time] dot › Question 6?
-
-    [time] dot │ Question 7?
-
-  Replies · Loading… · Esc back
-
-›
-
   Juniper
 ---
 owned=true, 46x9

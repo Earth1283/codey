@@ -185,7 +185,7 @@ impl ResponseSettings {
 
     pub(crate) fn save(&self, home: &Path, thread_id: ThreadId) -> io::Result<()> {
         let path = Self::path(home, thread_id);
-        let dir = path.parent().expect("response settings directory");
+        let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(dir)?;
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
         serde_json::to_writer(file.as_file_mut(), self)?;
@@ -352,7 +352,10 @@ mod tests {
 
     #[test]
     fn response_mode_efforts_follow_the_models_supported_levels() {
-        use ReasoningEffort::{High, Low, Medium, XHigh};
+        use ReasoningEffort::High;
+        use ReasoningEffort::Low;
+        use ReasoningEffort::Medium;
+        use ReasoningEffort::XHigh;
         let supported = |efforts: &[ReasoningEffort]| {
             efforts
                 .iter()

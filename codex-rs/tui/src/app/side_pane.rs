@@ -523,6 +523,11 @@ impl App {
     }
 }
 
+/// A 24 or 25 row terminal can reclaim two rows around the draft.
+pub(super) fn compact_composer(pane_height: u16) -> bool {
+    pane_height <= 25
+}
+
 /// Allow up to two-thirds of the pane, or eight rows on short panes when they fit.
 pub(super) fn composer_height_limit(pane_height: u16) -> u16 {
     ((u32::from(pane_height) * 2 / 3) as u16)
@@ -550,10 +555,20 @@ impl SidePaneLayout {
         let view = &mut peer.transcript_view;
         // Keep the live composer's bottom hint row blank on the inactive side.
         let hint_rows = 1;
+        let compact = compact_composer(area.height);
+        let (prompt, textarea) = widget.side_draft();
+        let draft_rows = if compact {
+            // Drop the padding, not the second line of a draft.
+            textarea
+                .desired_height(area.width.saturating_sub(/*rhs*/ 2))
+                .clamp(/*min*/ 1, /*max*/ 2)
+        } else {
+            3
+        };
         let composer_height = if watch_only {
             0
         } else {
-            area.height.saturating_sub(hint_rows).min(3)
+            area.height.saturating_sub(hint_rows).min(draft_rows)
         };
         let available = area.height - composer_height;
         let footer = FooterLayout::new(
@@ -605,6 +620,7 @@ impl SidePaneLayout {
                     bottom_pane::CommandPopupPlacement::Overlay
                 },
                 max_height: Some(composer_height_limit(area.height)),
+                compact,
                 ..Default::default()
             });
             let reserved = area.height - transcript.height;
@@ -621,14 +637,13 @@ impl SidePaneLayout {
         frame
             .buffer
             .set_style(composer, crate::style::quiet_workspace_style());
-        let inset = u16::from(composer_height > 1);
+        let inset = u16::from(!compact && composer_height > 1);
         let text_area = Rect::new(
             composer.x.saturating_add(/*rhs*/ 2),
             composer.y + inset,
             composer.width.saturating_sub(/*rhs*/ 2),
             composer_height - inset,
         );
-        let (prompt, textarea) = widget.side_draft();
         if !text_area.is_empty() {
             frame.buffer[(composer.x, text_area.y)].set_symbol(prompt);
         }

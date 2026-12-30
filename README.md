@@ -18,7 +18,9 @@ Run `codey` to start an interactive session. Use `codey exec` to run a prompt no
 
 In a session, use `/settings` to adjust preferences, `/meter` to see live token counts and limits, or `/context` to see where the context is going. Use `/web` to pair a browser with the session. See [slash commands](./docs/slash_commands.md) for controls.
 
-CodeY supports ChatGPT sign-in and OpenAI API keys. Run `codey login --help` for authentication options. It uses the upstream `CODEX_HOME` setting and defaults to `~/.codex`, so existing settings and sessions are available.
+Working in an 80×24 terminal or a short split pane? At 25 rows or fewer, Codey removes two rows of padding around the prompt and lets long drafts scroll. Press `?` at an empty prompt to see shortcuts. When the list spans multiple pages, use ↑/↓ or Page Up/Page Down to browse and Esc to return.
+
+Codey supports ChatGPT sign-in and OpenAI API keys. Run `codey login --help` for authentication options. It uses the upstream `CODEX_HOME` setting and defaults to `~/.codex`, so existing settings and sessions are available.
 
 ## Docs
 

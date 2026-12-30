@@ -7,7 +7,7 @@ Buffer {
     area: Rect { x: 0, y: 0, width: 48, height: 6 },
     content: [
         "                                                ",
-        "› Ask CodeY to do anything                      ",
+        "› Ask Codey to do anything                      ",
         "                                                ",
         "                                                ",
         "                                                ",

@@ -221,7 +221,7 @@ pub(crate) async fn make_test_app() -> Box<App> {
         pending_update_action: None,
         daemon_restart: None,
         remote_control_pending: false,
-        web_remote: crate::web_remote::WebRemoteBridge::new(app_event_tx.clone()),
+        web_remote: crate::web_remote::WebRemoteBridge::new(app_event_tx),
         pending_shutdown_exit_thread_id: None,
         windows_sandbox: WindowsSandboxState::default(),
         threads: Default::default(),

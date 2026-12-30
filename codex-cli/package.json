@@ -1,7 +1,7 @@
 {
   "name": "@openai/codex",
   "version": "0.0.0-dev",
-  "description": "ClosedAI CodeY is a terminal-based coding agent.",
+  "description": "ClosedAI Codey is a terminal-based coding agent.",
   "license": "Apache-2.0",
   "bin": {
     "codex": "bin/codex.js",

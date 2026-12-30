@@ -6,7 +6,7 @@ expression: normalize_snapshot_paths(rendered)
   └ rm -rf '/tmp/current-review'
 
 
-› Ask CodeY to do anything
+› Ask Codey to do anything
 
   GPT-5.6-Sol default · /tmp/project
   ? for shortcuts

@@ -78,13 +78,14 @@ mod host_stats;
 mod pairing;
 mod previews;
 pub(crate) mod response_mode;
+mod trusted_browsers;
 mod uploads;
 
 use response_mode::ResponseMode;
 
 const DEFAULT_WEB_PORT: u16 = 9000;
 pub(crate) const UI_HTML: &str = include_str!("ui.html");
-const USAGE_MESSAGE: &str = "Usage: /web [port] [--host 127.0.0.1|0.0.0.0] [--dangerously-use-unauthed] or /web [status|pair|stop]";
+const USAGE_MESSAGE: &str = "Usage: /web [port] [--host 127.0.0.1|0.0.0.0] [--dangerously-use-unauthed] or /web [status|pair|forget|stop]";
 const MAX_TRANSCRIPT_ITEMS: usize = 400;
 const MAX_SAVED_TRANSCRIPT_ITEMS: usize = 80;
 const MAX_SAVED_TRANSCRIPT_BYTES: usize = 256 * 1024;
@@ -101,6 +102,7 @@ pub(crate) enum WebRemoteCommand {
     Stop,
     Status,
     Pair,
+    Forget,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +125,7 @@ pub(crate) fn parse_web_command_args(args: &str) -> Result<WebRemoteCommand, Str
         "stop" | "off" => return Ok(WebRemoteCommand::Stop),
         "status" => return Ok(WebRemoteCommand::Status),
         "pair" => return Ok(WebRemoteCommand::Pair),
+        "forget" => return Ok(WebRemoteCommand::Forget),
         _ => {}
     }
     let mut parts = args.split_whitespace();
@@ -464,6 +467,7 @@ struct WebSnapshot {
     meter: WebMeterView,
     rate_limits: Vec<WebRateLimitView>,
     running: bool,
+    turn_status: Option<TurnStatus>,
     pending_approval: bool,
     items: Vec<Value>,
     questions: Vec<WebQuestionPrompt>,
@@ -509,6 +513,12 @@ pub(crate) struct WebMetadataSnapshot {
     pub rate_limits: Vec<WebRateLimitView>,
     pub latest_plan_markdown: Option<String>,
     pub running: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct WebHistory {
+    pub items: Vec<Value>,
+    pub turn_status: Option<TurnStatus>,
 }
 
 #[derive(Debug, Clone)]
@@ -557,6 +567,7 @@ struct WebRemoteState {
     meter: WebMeterView,
     rate_limits: Vec<WebRateLimitView>,
     running: bool,
+    turn_status: Option<TurnStatus>,
     latest_plan_markdown: Option<String>,
     plan_awaiting_decision: bool,
     plan_context_usage_label: Option<String>,
@@ -572,6 +583,7 @@ impl WebRemoteState {
         self.items.clear();
         self.pending_approvals.clear();
         self.cached_file_changes.clear();
+        self.turn_status = None;
         self.plan_awaiting_decision = false;
         self.plan_context_usage_label = None;
     }
@@ -638,6 +650,7 @@ impl WebRemoteState {
             meter: meta.meter,
             rate_limits: meta.rate_limits,
             running: meta.running,
+            turn_status: self.turn_status.clone(),
             pending_approval: !self.pending_approvals.is_empty(),
             items: self.items.clone(),
             questions: self
@@ -818,6 +831,12 @@ impl WebRemoteBridge {
         Some((pairing.issue_code(), pairing::PAIRING_LIFETIME.as_secs()))
     }
 
+    pub(crate) fn forget_browsers(&mut self, home: &Path) -> io::Result<u16> {
+        let port = self.stop().unwrap_or(DEFAULT_WEB_PORT);
+        trusted_browsers::forget(home, port)?;
+        Ok(port)
+    }
+
     pub(crate) fn stop(&mut self) -> Option<u16> {
         self.running.take().map(|server| server.config.addr.port())
     }
@@ -861,7 +880,10 @@ impl WebRemoteBridge {
         let Ok(mut loaded) = self.loaded_response_rollouts.lock() else {
             return false;
         };
-        if loaded.get(&thread_id).is_some_and(|previous| previous == path) {
+        if loaded
+            .get(&thread_id)
+            .is_some_and(|previous| previous == path)
+        {
             return false;
         }
         loaded.insert(thread_id, path.to_path_buf());
@@ -872,7 +894,7 @@ impl WebRemoteBridge {
         self.sync_session(meta, /*history*/ None);
     }
 
-    pub(crate) fn sync_session(&self, meta: WebMetadataSnapshot, history: Option<Vec<Value>>) {
+    pub(crate) fn sync_session(&self, meta: WebMetadataSnapshot, history: Option<WebHistory>) {
         let payload = {
             let Ok(mut state) = self.state.write() else {
                 return;
@@ -890,8 +912,9 @@ impl WebRemoteBridge {
                     .items
                     .drain(..)
                     .filter(|item| item["type"] == "approval");
-                history.extend(pending);
-                state.items = history;
+                history.items.extend(pending);
+                state.items = history.items;
+                state.turn_status = history.turn_status;
             }
             state.local_workspace = meta.local_workspace;
             state.cwd = meta.cwd;
@@ -1056,7 +1079,7 @@ impl WebRemoteBridge {
             let Ok(mut state) = self.state.write() else {
                 return;
             };
-            if let Some(md) = markdown.clone()
+            if let Some(md) = markdown
                 && !md.trim().is_empty()
             {
                 state.latest_plan_markdown = Some(md);
@@ -1154,12 +1177,14 @@ impl WebRemoteBridge {
             ServerNotification::TurnStarted(_) => {
                 if let Ok(mut state) = self.state.write() {
                     state.running = true;
+                    state.turn_status = Some(TurnStatus::InProgress);
                 }
                 self.broadcast(json!({ "type": "turn_started" }));
             }
             ServerNotification::TurnCompleted(n) => {
                 if let Ok(mut state) = self.state.write() {
                     state.running = false;
+                    state.turn_status = Some(n.turn.status.clone());
                     if let Some(item) = state
                         .items
                         .iter_mut()
@@ -1190,7 +1215,7 @@ impl WebRemoteBridge {
                         }));
                     }
                 }
-                self.broadcast(json!({ "type": "turn_completed" }));
+                self.broadcast(json!({ "type": "turn_completed", "status": n.turn.status }));
             }
             ServerNotification::AgentMessageDelta(n) => {
                 let id = format!("asst-{}", n.item_id);
@@ -1274,10 +1299,19 @@ impl WebRemoteBridge {
             ServerNotification::TurnPlanUpdated(n) => {
                 let plan = turn_plan_item(n);
                 if let Ok(mut state) = self.state.write() {
-                    if let Some(item) = state.items.iter_mut().find(|it| it["type"] == "turn_plan")
+                    // Keep an updated plan with its request, including after a browser reconnect.
+                    let start = state
+                        .items
+                        .iter()
+                        .rposition(|it| it["type"] == "user")
+                        .unwrap_or(0);
+                    if let Some(item) = state.items[start..]
+                        .iter_mut()
+                        .find(|it| it["type"] == "turn_plan")
                     {
                         *item = plan.clone();
                     } else {
+                        state.items.retain(|it| it["type"] != "turn_plan");
                         state.push_item(plan.clone());
                     }
                 }
@@ -1318,7 +1352,7 @@ impl WebRemoteBridge {
                         id: id.clone(),
                         verb: "Running".to_string(),
                         verb_tone: Some("bash".to_string()),
-                        arg: strip_bash_lc_and_escape(&[command.clone()]),
+                        arg: strip_bash_lc_and_escape(std::slice::from_ref(command)),
                         meta: Vec::new(),
                         kind: "text".to_string(),
                         expanded: false,
@@ -1479,7 +1513,7 @@ impl WebRemoteBridge {
                         id: id.clone(),
                         verb: "Ran".to_string(),
                         verb_tone: Some("bash".to_string()),
-                        arg: strip_bash_lc_and_escape(&[command.clone()]),
+                        arg: strip_bash_lc_and_escape(std::slice::from_ref(command)),
                         meta,
                         kind: "text".to_string(),
                         expanded: false,
@@ -1774,7 +1808,7 @@ impl WebRemoteBridge {
                 };
                 let id = format!("perm-{request_id}");
                 let (options, labels) = build_permissions_approval_options();
-                let summary = format!("{:#?}", permissions);
+                let summary = format!("{permissions:#?}");
                 let view = WebApprovalView {
                     id: id.clone(),
                     title: "Approve permissions".to_string(),
@@ -1880,7 +1914,7 @@ impl WebRemoteBridge {
                 state.push_item(json!({
                     "key": key,
                     "type": "tools",
-                    "calls": [call_val.clone()],
+                    "calls": [call_val],
                 }));
             }
         }
@@ -2347,6 +2381,7 @@ fn build_router(ctx: ServerContext) -> Router {
         .route("/", get(serve_ui))
         .route("/index.html", get(serve_ui))
         .route("/health", get(serve_health))
+        .route("/api/pair/restore", post(pairing::restore))
         .route(
             "/api/pair",
             post(pairing::pair).layer(DefaultBodyLimit::max(256)),
@@ -2363,6 +2398,10 @@ async fn serve_ui() -> Response {
             (header::X_FRAME_OPTIONS, "DENY"),
         ],
         UI_HTML
+            .replace(
+                "/* workspace_motion.css */",
+                include_str!("workspace_motion.css"),
+            )
             .replace("/* workspace.css */", include_str!("workspace.css"))
             .replace(
                 "/* workspace_palette.css */",
@@ -2408,7 +2447,7 @@ async fn serve_files(State(ctx): State<ServerContext>, uri: Uri) -> Json<Vec<Str
             q.split('&').find_map(|pair| {
                 pair.strip_prefix("q=").map(|val| {
                     urlencoding::decode(val)
-                        .map(|s| s.into_owned())
+                        .map(std::borrow::Cow::into_owned)
                         .unwrap_or_else(|_| val.to_string())
                 })
             })
@@ -3043,6 +3082,10 @@ mod tests {
         assert_eq!(parse_web_command_args("stop"), Ok(WebRemoteCommand::Stop));
         assert_eq!(parse_web_command_args("off"), Ok(WebRemoteCommand::Stop));
         assert_eq!(parse_web_command_args("pair"), Ok(WebRemoteCommand::Pair));
+        assert_eq!(
+            parse_web_command_args("forget"),
+            Ok(WebRemoteCommand::Forget)
+        );
         assert!(parse_web_command_args("0").is_err());
         assert!(parse_web_command_args("abc").is_err());
         assert!(parse_web_command_args("9000 extra").is_err());
@@ -3192,6 +3235,186 @@ index 1111111..2222222 100644
         assert_eq!(plans[2].source, "workspace");
     }
 
+    async fn http_request(
+        addr: SocketAddrV4,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> (u16, String, String) {
+        use tokio::io::AsyncReadExt;
+        use tokio::io::AsyncWriteExt;
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
+        for (name, value) in headers {
+            req.push_str(&format!("{name}: {value}\r\n"));
+        }
+        if let Some(body) = body {
+            req.push_str(&format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                body.len()
+            ));
+        }
+        req.push_str("\r\n");
+        req.push_str(body.unwrap_or_default());
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).await.unwrap();
+        let (head, body) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
+        let status: u16 = head
+            .lines()
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        (status, head.to_string(), body.to_string())
+    }
+
+    fn test_metadata(home: &Path, thread_id: &str) -> WebMetadataSnapshot {
+        WebMetadataSnapshot {
+            local_workspace: true,
+            cwd: home.to_path_buf(),
+            codex_home: home.to_path_buf(),
+            branch: String::new(),
+            thread_id: Some(thread_id.to_string()),
+            title: String::new(),
+            model: String::new(),
+            effort: String::new(),
+            models: Vec::new(),
+            mode: String::new(),
+            response: WebResponseView::default(),
+            persistent_available: false,
+            goal: None,
+            token_info: None,
+            rate_limits: Vec::new(),
+            latest_plan_markdown: None,
+            running: false,
+        }
+    }
+
+    async fn start_on(bridge: &mut WebRemoteBridge, port: u16) -> SocketAddrV4 {
+        let config = WebRemoteConfig {
+            addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, port),
+            allow_unauthenticated: false,
+        };
+        // The previous listener releases its port asynchronously.
+        for _ in 0..200 {
+            if bridge.start(config).is_ok() {
+                return bridge.running_config().unwrap().addr;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("web remote could not bind port {port}");
+    }
+
+    fn cookie_named<'a>(head: &'a str, prefix: &str) -> Option<&'a str> {
+        head.lines()
+            .filter_map(|line| line.strip_prefix("set-cookie: "))
+            .find(|cookie| cookie.starts_with(prefix))
+    }
+
+    #[tokio::test]
+    async fn trusted_browser_survives_a_restart_until_forgotten() {
+        let home = tempfile::tempdir().unwrap();
+        let (tx, _rx) = unbounded_channel();
+        let mut bridge = WebRemoteBridge::new(AppEventSender::new(tx));
+        bridge.sync_metadata(test_metadata(home.path(), "thread"));
+        let addr = start_on(&mut bridge, /*port*/ 0).await;
+        let origin = format!("http://{addr}");
+        let own_origin = [("Origin", origin.as_str())];
+        let restore = "/api/pair/restore";
+
+        let (code, _) = bridge.issue_pairing_code().unwrap();
+        let body = json!({"code": code}).to_string();
+        let (status, head, _) =
+            http_request(addr, "POST", "/api/pair", &own_origin, Some(&body)).await;
+        assert_eq!(status, 204);
+        assert_eq!(cookie_named(&head, "codey_trust_"), None);
+
+        let (code, _) = bridge.issue_pairing_code().unwrap();
+        let body = json!({"code": code, "trust": true}).to_string();
+        let (status, head, _) =
+            http_request(addr, "POST", "/api/pair", &own_origin, Some(&body)).await;
+        assert_eq!(status, 204);
+        let session = cookie_named(&head, "codey_web_").unwrap();
+        let session = session.split(';').next().unwrap().to_string();
+        let trust = cookie_named(&head, "codey_trust_").unwrap();
+        assert!(
+            trust.contains("; Path=/api/pair/restore; Max-Age=2592000; HttpOnly; SameSite=Strict")
+        );
+        let trust = trust.split(';').next().unwrap().to_string();
+
+        bridge.stop();
+        let addr = start_on(&mut bridge, addr.port()).await;
+        let old_session = [("Cookie", session.as_str())];
+        let auth = http_request(addr, "GET", "/api/auth", &old_session, None).await;
+        assert_eq!(auth.0, 401);
+        let foreign = [
+            ("Origin", "http://example.invalid"),
+            ("Cookie", trust.as_str()),
+        ];
+        assert_eq!(
+            http_request(addr, "POST", restore, &foreign, None).await.0,
+            403
+        );
+        assert_eq!(
+            http_request(addr, "POST", restore, &own_origin, None)
+                .await
+                .0,
+            401
+        );
+        let trusted = [("Origin", origin.as_str()), ("Cookie", trust.as_str())];
+        let (status, head, _) = http_request(addr, "POST", restore, &trusted, None).await;
+        assert_eq!(status, 204);
+        let session = cookie_named(&head, "codey_web_").unwrap();
+        let session = [("Cookie", session.split(';').next().unwrap())];
+        let auth = http_request(addr, "GET", "/api/auth", &session, None).await;
+        assert_eq!(auth.0, 204);
+
+        assert_eq!(bridge.forget_browsers(home.path()).unwrap(), addr.port());
+        assert!(bridge.running_config().is_none());
+        let addr = start_on(&mut bridge, addr.port()).await;
+        assert_eq!(
+            http_request(addr, "POST", restore, &trusted, None).await.0,
+            401
+        );
+
+        bridge.sync_metadata(test_metadata(&home.path().join("missing"), "thread"));
+        let (code, _) = bridge.issue_pairing_code().unwrap();
+        let body = json!({"code": code, "trust": true}).to_string();
+        let (status, head, _) =
+            http_request(addr, "POST", "/api/pair", &own_origin, Some(&body)).await;
+        assert_eq!(status, 204);
+        assert!(head.contains("x-codey-trust: unavailable"));
+        assert!(cookie_named(&head, "codey_web_").is_some());
+        assert_eq!(cookie_named(&head, "codey_trust_"), None);
+    }
+
+    #[test]
+    fn snapshots_keep_the_last_turn_status_until_the_session_changes() {
+        let home = tempfile::tempdir().unwrap();
+        let (tx, _rx) = unbounded_channel();
+        let bridge = WebRemoteBridge::new(AppEventSender::new(tx));
+        let status = || {
+            serde_json::to_value(bridge.state.read().unwrap().snapshot()).unwrap()["turnStatus"]
+                .clone()
+        };
+        bridge.sync_session(
+            test_metadata(home.path(), "first"),
+            Some(WebHistory {
+                items: Vec::new(),
+                turn_status: Some(TurnStatus::Interrupted),
+            }),
+        );
+        assert_eq!(status(), "interrupted");
+        bridge.sync_metadata(test_metadata(home.path(), "first"));
+        assert_eq!(status(), "interrupted");
+        bridge.sync_metadata(test_metadata(home.path(), "second"));
+        assert_eq!(status(), Value::Null);
+    }
+
     #[tokio::test]
     async fn live_http_and_ws_round_trip_and_plan_traversal_guard() {
         let ws = tempfile::tempdir().expect("ws tempdir");
@@ -3232,44 +3455,6 @@ index 1111111..2222222 100644
         let addr = bridge.running_config().unwrap().addr;
         let origin = format!("http://{addr}");
         let (code, _) = bridge.issue_pairing_code().unwrap();
-
-        async fn http_request(
-            addr: SocketAddrV4,
-            method: &str,
-            path: &str,
-            headers: &[(&str, &str)],
-            body: Option<&str>,
-        ) -> (u16, String, String) {
-            use tokio::io::AsyncReadExt;
-            use tokio::io::AsyncWriteExt;
-            let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-            let mut req =
-                format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
-            for (name, value) in headers {
-                req.push_str(&format!("{name}: {value}\r\n"));
-            }
-            if let Some(body) = body {
-                req.push_str(&format!(
-                    "Content-Type: application/json\r\nContent-Length: {}\r\n",
-                    body.len()
-                ));
-            }
-            req.push_str("\r\n");
-            req.push_str(body.unwrap_or_default());
-            stream.write_all(req.as_bytes()).await.unwrap();
-            let mut resp = String::new();
-            stream.read_to_string(&mut resp).await.unwrap();
-            let (head, body) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
-            let status: u16 = head
-                .lines()
-                .next()
-                .unwrap_or("")
-                .split_whitespace()
-                .nth(1)
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0);
-            (status, head.to_string(), body.to_string())
-        }
 
         let (status, _, body) = http_request(addr, "GET", "/health", &[], None).await;
         assert_eq!(status, 200);

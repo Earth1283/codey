@@ -116,8 +116,10 @@ function workflows() {
       saved = items;
       render();
       note.textContent = "Saved in this browser.";
+      bumpEl(note, "desk-note-bump");
     } catch {
       note.textContent = "Unable to save. Check browser storage.";
+      bumpEl(note, "desk-note-bump");
     }
   }
   function current() {
@@ -159,7 +161,7 @@ function workflows() {
         .map((x, i) => i + 1 + ". " + x.trim());
       leaveDesk(() => {
         setPromptText(
-          [getPromptText(), "Workflow · " + value.name, ...tasks]
+          [getPromptText(), "Workflow: " + value.name, ...tasks]
             .filter(Boolean)
             .join("\n"),
           true,
@@ -231,7 +233,7 @@ function preview() {
       frame.hidden = false;
       frame.src = url.href;
       hint.textContent =
-        "Sandboxed preview · embedded apps may restrict storage or framing.";
+        "Sandboxed preview. Embedded apps may restrict storage or framing.";
     } catch {
       hint.textContent =
         "Use an HTTP(S) address on a different hostname from " +
@@ -243,18 +245,22 @@ function preview() {
   source.onkeydown = (e) => {
     if (e.key === "Enter") load();
   };
+  const sizeBtns = [];
   for (const [label, width] of [
     ["Phone", "390px"],
     ["Tablet", "768px"],
     ["Full", "100%"],
   ]) {
-    action(
+    const btn = action(
       label,
       () => {
         frame.style.width = width;
+        for (const b of sizeBtns) b.classList.toggle("preview-active", b === btn);
       },
       row,
     );
+    if (label === "Full") btn.classList.add("preview-active");
+    sizeBtns.push(btn);
   }
   source.focus();
 }
@@ -278,15 +284,19 @@ function contextPins() {
   const selected = element("div", "");
   function renderPins() {
     selected.replaceChildren();
-    for (const path of pins)
-      action(
-        "Unpin · " + path,
+    let i = 0;
+    for (const path of pins) {
+      const btn = action(
+        "Unpin " + path,
         () => {
           pins.delete(path);
           renderPins();
         },
         selected,
       );
+      btn.style.setProperty("--desk-i", String(i++));
+      btn.classList.add("desk-item-in");
+    }
     if (pins.size)
       action(
         "Add references to draft",
@@ -323,7 +333,7 @@ function contextPins() {
         if (search.value.trim() !== query) return;
         for (const path of paths.slice(0, 6))
           action(
-            "Pin · " + path,
+            "Pin " + path,
             () => {
               pins.add(path);
               results.replaceChildren();

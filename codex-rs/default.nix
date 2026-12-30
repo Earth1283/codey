@@ -47,7 +47,7 @@ rustPlatform.buildRustPackage (_: {
   };
 
   meta = with lib; {
-    description = "ClosedAI CodeY command-line coding agent";
+    description = "ClosedAI Codey command-line coding agent";
     license = licenses.asl20;
     homepage = "https://github.com/Earth1283/codey";
     mainProgram = "codey";

@@ -30,6 +30,7 @@ impl App {
                 unfocused: !editing,
                 dot_reply_panel: true,
                 max_height: Some(limit),
+                compact: side_pane::compact_composer(area.height),
                 overlay_top: area.top(),
                 command_popup_placement: if editing {
                     CommandPopupPlacement::Overlay

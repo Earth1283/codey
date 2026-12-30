@@ -1,4 +1,6 @@
 use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::PoisonError;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -18,6 +20,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
 
 use super::ServerContext;
+use super::trusted_browsers;
 
 pub(super) const PAIRING_LIFETIME: Duration = Duration::from_secs(120);
 const PAIRING_ATTEMPTS: u8 = 5;
@@ -45,7 +48,7 @@ impl Pairing {
 
     pub(super) fn issue_code(&self) -> String {
         let value = format!("{:08}", rand::random_range(0..100_000_000u32));
-        *self.code.lock().unwrap() = Some(PairingCode {
+        *self.pending_code() = Some(PairingCode {
             value: value.clone(),
             expires: Instant::now() + PAIRING_LIFETIME,
             attempts_left: PAIRING_ATTEMPTS,
@@ -53,8 +56,12 @@ impl Pairing {
         value
     }
 
+    fn pending_code(&self) -> MutexGuard<'_, Option<PairingCode>> {
+        self.code.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn redeem(&self, value: &str, now: Instant) -> Result<(), StatusCode> {
-        let mut pending = self.code.lock().unwrap();
+        let mut pending = self.pending_code();
         let Some(code) = pending.as_mut().filter(|code| now < code.expires) else {
             *pending = None;
             return Err(StatusCode::GONE);
@@ -72,18 +79,24 @@ impl Pairing {
     }
 
     fn authorized(&self, headers: &HeaderMap) -> bool {
-        headers
-            .get_all(header::COOKIE)
-            .iter()
-            .filter_map(|header| header.to_str().ok())
-            .flat_map(|header| header.split(';'))
-            .filter_map(|cookie| cookie.trim().split_once('='))
+        cookies(headers)
             .any(|(name, value)| name == self.cookie_name && value == self.session_token)
     }
 }
 
+fn cookies(headers: &HeaderMap) -> impl Iterator<Item = (&str, &str)> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|header| header.to_str().ok())
+        .flat_map(|header| header.split(';'))
+        .filter_map(|cookie| cookie.trim().split_once('='))
+}
+
 #[derive(Deserialize)]
 pub(super) struct PairingRequest {
+    #[serde(default)]
+    trust: bool,
     code: String,
 }
 
@@ -104,11 +117,78 @@ pub(super) async fn pair(
     if let Err(status) = pairing.redeem(request.code.trim(), Instant::now()) {
         return status.into_response();
     }
-    let secure = if origin.scheme_str() == Some("https") {
+    let mut response = session_response(pairing, &origin);
+    if request.trust {
+        let home = match ctx.state.read() {
+            Ok(state) => state.codex_home.clone(),
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
+        let binding = origin.to_string();
+        let port = ctx.port;
+        let shutdown = ctx.shutdown.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            trusted_browsers::remember(&home, port, &binding, &shutdown)
+        })
+        .await;
+        let Ok(Ok(token)) = result else {
+            // The one-time code has already been used. Keep the ordinary session usable.
+            response.headers_mut().insert(
+                "x-codey-trust",
+                axum::http::HeaderValue::from_static("unavailable"),
+            );
+            return response;
+        };
+        let secure = secure_attribute(&origin);
+        let lifetime = trusted_browsers::LIFETIME;
+        let cookie = format!(
+            "codey_trust_{port}={token}; Path=/api/pair/restore; Max-Age={lifetime}; HttpOnly; SameSite=Strict{secure}"
+        );
+        if let Ok(value) = cookie.parse() {
+            response.headers_mut().append(header::SET_COOKIE, value);
+        }
+    }
+    response
+}
+
+pub(super) async fn restore(State(ctx): State<ServerContext>, headers: HeaderMap) -> Response {
+    let Some(pairing) = ctx.pairing.as_ref() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(origin) = same_origin(&headers) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let port = ctx.port;
+    let name = format!("codey_trust_{port}");
+    let Some(token) =
+        cookies(&headers).find_map(|(key, value)| (key == name).then(|| value.to_owned()))
+    else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let home = match ctx.state.read() {
+        Ok(state) => state.codex_home.clone(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let binding = origin.to_string();
+    let valid =
+        tokio::task::spawn_blocking(move || trusted_browsers::valid(&home, port, &binding, &token))
+            .await
+            .unwrap_or(false);
+    if !valid || ctx.shutdown.is_cancelled() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    session_response(pairing, &origin)
+}
+
+fn secure_attribute(origin: &Uri) -> &'static str {
+    if origin.scheme_str() == Some("https") {
         "; Secure"
     } else {
         ""
-    };
+    }
+}
+
+fn session_response(pairing: &Pairing, origin: &Uri) -> Response {
+    let secure = secure_attribute(origin);
     let cookie = format!(
         "{}={}; Path=/; HttpOnly; SameSite=Strict{secure}",
         pairing.cookie_name, pairing.session_token,

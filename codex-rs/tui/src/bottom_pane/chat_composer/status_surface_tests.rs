@@ -13,7 +13,7 @@ fn composer() -> ChatComposer {
         /*has_input_focus*/ true,
         AppEventSender::new(tx),
         /*enhanced_keys_supported*/ false,
-        "Ask CodeY".to_string(),
+        "Ask Codey".to_string(),
         /*disable_paste_burst*/ true,
     );
     composer.set_status_line_enabled(/*enabled*/ true);
@@ -1057,13 +1057,13 @@ fn shortcut_help_stays_above_the_prompt_and_bottom_status() {
             .unwrap();
         let prompt_row = rows
             .iter()
-            .position(|line| line.contains("Ask CodeY"))
+            .position(|line| line.contains("Ask Codey"))
             .unwrap();
         assert!(help_row < prompt_row);
         assert!(
             rows[..prompt_row]
                 .iter()
-                .any(|line| line.trim() == "/keymap customize")
+                .any(|line| line.trim().ends_with("/keymap customize"))
         );
         assert_eq!(text.matches("? / esc close").count(), 1);
         assert_eq!(
@@ -1183,7 +1183,12 @@ fn shortcut_help_close_row_uses_runtime_binding_and_narrow_fallback() {
         );
         assert_eq!(text.lines().last().map(str::trim), Some(expected));
         assert_eq!(text.matches("close").count(), 1);
-        assert_eq!(text.matches("/keymap customize").count(), 1);
+        // A narrow guide keeps page navigation and drops the customization hint.
+        assert_eq!(
+            text.matches("/keymap customize").count(),
+            usize::from(width > 22)
+        );
+        assert!(text.contains("↑/↓ page 1/"));
     }
 }
 
@@ -1298,7 +1303,7 @@ fn slash_popup_preserves_footer_and_selection_style() {
         /*has_input_focus*/ true,
         AppEventSender::new(tx),
         /*enhanced_keys_supported*/ false,
-        "Ask CodeY to do anything".to_string(),
+        "Ask Codey to do anything".to_string(),
         /*disable_paste_burst*/ true,
     );
     composer.set_status_line_enabled(/*enabled*/ true);

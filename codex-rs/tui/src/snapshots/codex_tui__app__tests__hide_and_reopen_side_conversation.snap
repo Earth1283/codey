@@ -15,10 +15,10 @@ parent-27
 parent-28
 
 parent-29
+
+parent-30
                                New activity · ↓ Back to bottom · esc
-
 › parent draft
-
   GPT-6.3-Astra default · Main [default]
   New activity · esc latest
 
@@ -35,10 +35,10 @@ parent-28                                                      │child-28
                                                                │
 parent-29                                                      │child-29
                                                                │
+parent-30                                                      │child-30
                                                                │
                                                                │
 › parent draft-                                                │› child draft!
-                                                               │
   GPT-6.3-Astra default                                        │  GPT-6.3-Astra default · Agent
                                                                │
 
@@ -55,9 +55,9 @@ child-28
 
 child-29
 
+child-30
 
 
 › child draft!
-
   GPT-6.3-Astra default · Agent
   Side from main thread · ⌃/ to switch · ⌃c to close

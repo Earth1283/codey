@@ -18,4 +18,4 @@ pub(crate) use trust_directory::TrustCancelAction;
 mod welcome;
 
 pub(crate) const SETUP_CONNECTION_LOST: &str =
-    "CodeY lost its connection during setup. Restart CodeY to continue.";
+    "Codey lost its connection during setup. Restart Codey to continue.";

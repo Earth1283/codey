@@ -1450,7 +1450,7 @@ mod tests {
                         Line::from(vec![
                             "›".bold(),
                             " ".into(),
-                            "Ask CodeY to do anything".dim(),
+                            "Ask Codey to do anything".dim(),
                         ]),
                     ])
                     .render(frame.area(), frame.buffer_mut());
@@ -1473,7 +1473,7 @@ mod tests {
 
 
 
-        › Ask CodeY to do anything
+        › Ask Codey to do anything
         ");
     }
 

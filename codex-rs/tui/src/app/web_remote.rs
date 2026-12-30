@@ -4,6 +4,7 @@ use super::App;
 use super::AppRunControl;
 use super::ThreadBufferedEvent;
 use super::session_lifecycle::FreshSessionStart;
+use super::thread_events::ThreadEventStore;
 use crate::app_event::AppEvent;
 use crate::app_server_session::AppServerSession;
 use crate::slash_command::SlashCommand;
@@ -11,6 +12,7 @@ use crate::tui::Tui;
 use crate::web_remote::PendingWebApproval;
 use crate::web_remote::WebClientAction;
 use crate::web_remote::WebEffortOption;
+use crate::web_remote::WebHistory;
 use crate::web_remote::WebMetadataSnapshot;
 use crate::web_remote::WebModelOption;
 use crate::web_remote::WebRateLimitView;
@@ -30,11 +32,71 @@ use codex_app_server_protocol::FileChangeApprovalDecision;
 use codex_app_server_protocol::McpServerElicitationAction;
 use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ThreadGoalStatus;
+use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::ThreadSettingsUpdateParams;
+use codex_app_server_protocol::TurnPlanUpdatedNotification;
 use codex_protocol::ThreadId;
 use codex_protocol::openai_models::ReasoningEffort;
 use codex_protocol::request_permissions::PermissionGrantScope;
 use codex_protocol::request_permissions::RequestPermissionsResponse;
+
+/// Rebuild the browser transcript, keeping a plan with the request that produced it.
+fn web_history(
+    store: &ThreadEventStore,
+    saved_plan: Option<TurnPlanUpdatedNotification>,
+) -> WebHistory {
+    let live = || {
+        store.buffer.iter().rev().filter_map(|event| match event {
+            ThreadBufferedEvent::Notification(notification) => Some(notification.as_ref()),
+            _ => None,
+        })
+    };
+    let newest_first = || {
+        let live = live().filter_map(|notification| match notification {
+            ServerNotification::ItemCompleted(n) => Some((n.turn_id.as_str(), &n.item.payload)),
+            _ => None,
+        });
+        let saved = store.turns.iter().rev().flat_map(|turn| {
+            turn.item_payloads()
+                .rev()
+                .map(|item| (turn.id.as_str(), item))
+        });
+        live.chain(saved)
+    };
+    let mut items = saved_transcript(newest_first().map(|(_, item)| item));
+    let plan = live()
+        .find_map(|notification| match notification {
+            ServerNotification::TurnPlanUpdated(plan) => Some(plan.clone()),
+            _ => None,
+        })
+        .or(saved_plan);
+    if let Some(plan) = plan {
+        // Goal continuations have no new request, so their earlier plan stays current.
+        let current = newest_first()
+            .find(|(turn, item)| {
+                *turn == plan.turn_id || matches!(item, ThreadItemPayload::UserMessage { .. })
+            })
+            .is_none_or(|(turn, _)| turn == plan.turn_id);
+        let index = if current {
+            items.len()
+        } else {
+            items
+                .iter()
+                .rposition(|item| item["type"] == "user")
+                .unwrap_or(0)
+        };
+        items.insert(index, turn_plan_item(&plan));
+    }
+    let turn_status = live()
+        .find_map(|notification| match notification {
+            ServerNotification::TurnStarted(n) => Some(&n.turn),
+            ServerNotification::TurnCompleted(n) => Some(&n.turn),
+            _ => None,
+        })
+        .or(store.turns.last())
+        .map(|turn| turn.status.clone());
+    WebHistory { items, turn_status }
+}
 
 impl App {
     fn web_response_effort(&self, model: &str, mode: ResponseMode) -> Option<ReasoningEffort> {
@@ -468,47 +530,19 @@ impl App {
         {
             return;
         }
-        let mut history = match thread_id.and_then(|id| self.threads.thread_event_channels.get(&id))
-        {
+        let saved_plan = thread_id
+            .filter(|_| !self.app_server_target.uses_remote_workspace())
+            .and_then(|thread_id| self.web_response_settings(thread_id).plan);
+        let history = match thread_id.and_then(|id| self.threads.thread_event_channels.get(&id)) {
             Some(channel) => {
                 let store = channel.store.lock().await;
-                let live = store.buffer.iter().rev().filter_map(|event| {
-                    let ThreadBufferedEvent::Notification(notification) = event else {
-                        return None;
-                    };
-                    match notification.as_ref() {
-                        ServerNotification::ItemCompleted(item) => Some(&item.item.payload),
-                        _ => None,
-                    }
-                });
-                let saved = store
-                    .turns
-                    .iter()
-                    .rev()
-                    .flat_map(|turn| turn.item_payloads().rev());
-                let mut items = saved_transcript(live.chain(saved));
-                if let Some(plan) = store.buffer.iter().rev().find_map(|event| {
-                    let ThreadBufferedEvent::Notification(notification) = event else {
-                        return None;
-                    };
-                    match notification.as_ref() {
-                        ServerNotification::TurnPlanUpdated(plan) => Some(plan),
-                        _ => None,
-                    }
-                }) {
-                    items.push(turn_plan_item(plan));
-                }
-                items
+                web_history(&store, saved_plan)
             }
-            None => Vec::new(),
+            None => WebHistory {
+                items: saved_plan.iter().map(turn_plan_item).collect(),
+                turn_status: None,
+            },
         };
-        if !history.iter().any(|item| item["type"] == "turn_plan")
-            && let Some(thread_id) = thread_id
-            && !self.app_server_target.uses_remote_workspace()
-            && let Some(plan) = self.web_response_settings(thread_id).plan
-        {
-            history.push(turn_plan_item(&plan));
-        }
         self.web_remote
             .sync_session(self.web_remote_metadata(), Some(history));
     }
@@ -637,6 +671,7 @@ impl App {
             WebRemoteCommand::Start(config) => {
                 let addr = config.addr;
                 if self.web_remote.running_config() != Some(config) {
+                    self.sync_web_remote_metadata();
                     if let Err(error) = self.web_remote.start(config) {
                         let change_binding = self.web_remote.running_port() == Some(addr.port());
                         self.chat_widget.add_error_message(format!(
@@ -649,7 +684,6 @@ impl App {
                         ));
                         return;
                     }
-                    self.sync_web_remote_metadata();
                     self.app_event_tx.send(AppEvent::WebRemoteStarted);
                 }
                 let url = if addr.ip().is_unspecified() {
@@ -671,6 +705,22 @@ impl App {
             }
             WebRemoteCommand::Pair => {
                 self.show_web_pairing_code("Enter this code in the browser.".to_string());
+            }
+            WebRemoteCommand::Forget => {
+                match self
+                    .web_remote
+                    .forget_browsers(self.config.codex_home.as_path())
+                {
+                    Ok(port) => self.chat_widget.add_info_message(
+                        format!(
+                            "Forgot trusted browsers for port {port}. The web remote is stopped."
+                        ),
+                        Some(format!("Run /web {port} to pair again.")),
+                    ),
+                    Err(error) => self.chat_widget.add_error_message(format!(
+                        "Web remote stopped. Could not forget trusted browsers: {error}"
+                    )),
+                }
             }
             WebRemoteCommand::Stop => {
                 if let Some(port) = self.web_remote.stop() {
@@ -702,7 +752,7 @@ impl App {
                         Some(if config.allow_unauthenticated {
                             "Run /web stop to close it.".to_string()
                         } else {
-                            "Run /web pair for a fresh code or /web stop to close it.".to_string()
+                            "Run /web pair for a fresh code, /web stop to close, or /web forget to revoke browser trust.".to_string()
                         }),
                     );
                 } else {
@@ -1003,7 +1053,7 @@ impl App {
                 self.chat_widget.dismiss_app_server_request(
                     &super::app_server_requests::ResolvedAppServerRequest::ExecApproval {
                         thread_id: thread_id.to_string(),
-                        id: id.clone(),
+                        id,
                     },
                 );
                 self.web_remote.mark_approval_resolved(
@@ -1034,7 +1084,7 @@ impl App {
                 self.chat_widget.dismiss_app_server_request(
                     &super::app_server_requests::ResolvedAppServerRequest::FileChangeApproval {
                         thread_id: thread_id.to_string(),
-                        id: id.clone(),
+                        id,
                     },
                 );
                 self.web_remote.mark_approval_resolved(
@@ -1116,6 +1166,92 @@ impl App {
                     &label,
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::test_turn;
+    use codex_app_server_protocol::TurnStatus;
+    use codex_app_server_protocol::UserInput;
+    use pretty_assertions::assert_eq;
+
+    fn user(id: &str) -> ThreadItemPayload {
+        ThreadItemPayload::UserMessage {
+            id: id.to_string(),
+            client_id: None,
+            content: vec![UserInput::Text {
+                text: id.to_string(),
+                text_elements: Vec::new(),
+            }],
+        }
+    }
+
+    fn reply(id: &str) -> ThreadItemPayload {
+        serde_json::from_value(serde_json::json!({
+            "type": "agentMessage", "id": id, "text": id,
+        }))
+        .expect("agent message")
+    }
+
+    fn history(plan_turn: &str) -> (Vec<String>, Option<TurnStatus>) {
+        let mut store = ThreadEventStore::new(/*capacity*/ 8);
+        store.turns = vec![
+            test_turn(
+                "first",
+                TurnStatus::Completed,
+                vec![user("one"), reply("a")],
+            ),
+            test_turn(
+                "second",
+                TurnStatus::Completed,
+                vec![user("two"), reply("b")],
+            ),
+            test_turn("continued", TurnStatus::Interrupted, vec![reply("c")]),
+        ];
+        let plan = TurnPlanUpdatedNotification {
+            thread_id: "thread".to_string(),
+            turn_id: plan_turn.to_string(),
+            explanation: None,
+            plan: Vec::new(),
+        };
+        let history = web_history(&store, Some(plan));
+        let keys = history
+            .items
+            .iter()
+            .map(|item| item["key"].as_str().expect("item key").to_string())
+            .collect();
+        (keys, history.turn_status)
+    }
+
+    #[test]
+    fn rebuilt_history_keeps_plans_with_their_request_and_the_last_outcome() {
+        let earlier = [
+            "user-one",
+            "asst-a",
+            "turn-plan",
+            "user-two",
+            "asst-b",
+            "asst-c",
+        ];
+        let current = [
+            "user-one",
+            "asst-a",
+            "user-two",
+            "asst-b",
+            "asst-c",
+            "turn-plan",
+        ];
+        for (turn, expected) in [
+            ("first", earlier),
+            ("second", current),
+            ("continued", current),
+        ] {
+            let (keys, status) = history(turn);
+            assert_eq!(keys, expected);
+            assert_eq!(status, Some(TurnStatus::Interrupted));
         }
     }
 }

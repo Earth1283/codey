@@ -7,6 +7,7 @@ codex_rust_crate(
         "assets/**",
     ]) + [
         "src/web_remote/ui.html",
+        "src/web_remote/workspace_motion.css",
         "src/web_remote/workspace.css",
         "src/web_remote/workspace_palette.css",
         "src/web_remote/workspace.js",

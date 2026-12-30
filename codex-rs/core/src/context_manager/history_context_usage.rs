@@ -63,7 +63,7 @@ impl ContextManager {
                     for (index, part) in content.iter().enumerate() {
                         let kind = kinds
                             .and_then(|kinds| kinds.get(index))
-                            .map(|kind| kind.as_str());
+                            .map(codex_extension_api::ContentItemKind::as_str);
                         let provenance = metadata
                             .and_then(|items| items.get(index))
                             .map(|item| &item.provenance);

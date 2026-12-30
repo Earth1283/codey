@@ -106,7 +106,7 @@ use codex_protocol::auth::AuthMode;
 use codex_protocol::protocol::AskForApproval;
 use codex_protocol::user_input::UserInput;
 
-/// ClosedAI CodeY
+/// ClosedAI Codey
 ///
 /// If no subcommand is specified, options will be forwarded to the interactive CLI.
 #[derive(Debug, Parser)]
@@ -147,7 +147,7 @@ enum Subcommand {
     #[clap(hide = true)]
     TcpTunnel(codex_tcp_tunnel::Args),
 
-    /// Run CodeY non-interactively.
+    /// Run Codey non-interactively.
     #[clap(visible_alias = "e")]
     Exec(ExecCli),
 
@@ -157,17 +157,17 @@ enum Subcommand {
     /// Manage login.
     Login(LoginCommand),
 
-    /// Supply the existing CodeY login to Git's credential-helper protocol.
+    /// Supply the existing Codey login to Git's credential-helper protocol.
     #[clap(hide = true)]
     GitCredential(codex_cli::GitCredentialArgs),
 
     /// Remove stored authentication credentials.
     Logout(LogoutCommand),
 
-    /// Manage external MCP servers for CodeY.
+    /// Manage external MCP servers for Codey.
     Mcp(McpCli),
 
-    /// Manage CodeY plugins.
+    /// Manage Codey plugins.
     Plugin(PluginCli),
 
     /// [experimental] Run the app server or related tooling.
@@ -183,16 +183,16 @@ enum Subcommand {
     /// Generate shell completion scripts.
     Completion(CompletionCommand),
 
-    /// Update CodeY to the latest version.
+    /// Update Codey to the latest version.
     ///
     /// If automatic updates are enabled, this also updates the managed background
     /// server. Restarting the server may interrupt active or queued work.
     Update,
 
-    /// Diagnose local CodeY installation, config, auth, and runtime health.
+    /// Diagnose local Codey installation, config, auth, and runtime health.
     Doctor(DoctorCommand),
 
-    /// Run commands within the CodeY sandbox.
+    /// Run commands within the Codey sandbox.
     Sandbox(SandboxCommand),
 
     /// Debugging tools.
@@ -311,7 +311,7 @@ struct ReviewCommand {
     #[clap(flatten)]
     conversation: codex_exec::ConversationOptions,
 
-    /// Error out when config.toml contains fields that are not recognized by this version of CodeY.
+    /// Error out when config.toml contains fields that are not recognized by this version of Codey.
     #[arg(long = "strict-config", default_value_t = false)]
     strict_config: bool,
 
@@ -401,7 +401,7 @@ struct SessionArchiveConfigOverrides {
     #[clap(flatten)]
     shared: SharedCliOptions,
 
-    /// Error out when config.toml contains fields that are not recognized by this version of CodeY.
+    /// Error out when config.toml contains fields that are not recognized by this version of Codey.
     #[arg(long = "strict-config", default_value_t = false)]
     strict_config: bool,
 
@@ -592,7 +592,7 @@ struct AppServerCommand {
     #[command(flatten)]
     code_mode_host: codex_app_server::AppServerCodeModeHostArgs,
 
-    /// Error out when config.toml contains fields that are not recognized by this version of CodeY.
+    /// Error out when config.toml contains fields that are not recognized by this version of Codey.
     #[arg(long = "strict-config", default_value_t = false)]
     strict_config: bool,
 
@@ -803,7 +803,7 @@ fn run_update_action(
 ) -> anyhow::Result<()> {
     if let UpdateAction::Daemon(source) = action {
         let executable = cli_executable
-            .ok_or_else(|| anyhow::anyhow!("Cannot locate the launching CodeY CLI"))?;
+            .ok_or_else(|| anyhow::anyhow!("Cannot locate the launching Codey CLI"))?;
         println!("Updating the local background server...");
         let status = std::process::Command::new(executable)
             .args(source.command_args())
@@ -813,12 +813,12 @@ fn run_update_action(
             status.success(),
             "Daemon update failed with status {status}"
         );
-        println!("Relaunch CodeY to reconnect.");
+        println!("Relaunch Codey to reconnect.");
         return Ok(());
     }
     println!();
     let cmd_str = action.command_str();
-    println!("Updating CodeY via `{cmd_str}`...");
+    println!("Updating Codey via `{cmd_str}`...");
     let status = {
         #[cfg(windows)]
         {
@@ -862,7 +862,7 @@ fn run_update_action(
     if !status.success() {
         anyhow::bail!("`{cmd_str}` failed with status {status}");
     }
-    println!("\n🎉 Update ran successfully! Please restart CodeY.");
+    println!("\n🎉 Update ran successfully! Please restart Codey.");
     Ok(())
 }
 
@@ -888,7 +888,7 @@ async fn run_update_command(root_config_overrides: &CliConfigOverrides) -> anyho
     {
         let _ = root_config_overrides;
         anyhow::bail!(
-            "`codey update` is not available in debug builds. Install a release build of CodeY to use this command."
+            "`codey update` is not available in debug builds. Install a release build of Codey to use this command."
         );
     }
 
@@ -896,7 +896,7 @@ async fn run_update_command(root_config_overrides: &CliConfigOverrides) -> anyho
     {
         let Some(action) = codex_tui::get_update_action() else {
             anyhow::bail!(
-                "Could not detect the CodeY installation method. Please update manually: https://developers.openai.com/codex/cli/"
+                "Could not detect the Codey installation method. Please update manually: https://developers.openai.com/codex/cli/"
             );
         };
         update_cli_and_daemon(action, root_config_overrides).await
@@ -947,7 +947,7 @@ async fn update_cli_and_daemon(
         Ok(())
     }
     .await
-    .context("CLI update succeeded, but the background server update failed. Run `codey app-server daemon update` or use `/daemon` in CodeY to retry. If the server failed to restart, run `codey app-server daemon start`.")
+    .context("CLI update succeeded, but the background server update failed. Run `codey app-server daemon update` or use `/daemon` in Codey to retry. If the server failed to restart, run `codey app-server daemon start`.")
 }
 
 fn run_execpolicycheck(cmd: ExecPolicyCheckCommand) -> anyhow::Result<()> {
@@ -2646,7 +2646,7 @@ async fn run_interactive_tui(
             )));
         }
 
-        eprintln!("WARNING: {reason}. CodeY’s interactive TUI may not work in this terminal.");
+        eprintln!("WARNING: {reason}. Codey’s interactive TUI may not work in this terminal.");
         if !confirm("Continue anyway? [y/N]: ")? {
             return Ok(AppExitInfo::fatal(format!(
                 "Refusing to start the interactive TUI because {reason}. Run in a supported terminal or unset TERM."

@@ -91,7 +91,9 @@ pub(crate) enum CommandPopupPlacement {
 /// A borrowed presentation shared by measurement, painting, and cursor placement.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ComposerRenderOptions<'a> {
-    /// Fullscreen limits the composer independently of activity and modal views.
+    /// Short panes omit the blank rows around the draft.
+    pub(crate) compact: bool,
+    /// Bound the composer independently of activity and modal views.
     pub(crate) max_height: Option<u16>,
     pub(crate) image_previews: Option<&'a crate::transcript_image::composer::ComposerImages>,
     pub(crate) rendered_selection:
@@ -331,8 +333,17 @@ impl super::ChatComposer {
         }
         if let crate::tui::TuiEvent::Key(key) = event
             && !self.keymap.composer.toggle_shortcuts.is_pressed(*key)
-            && view.handle_key(*key, &self.footer_props())
         {
+            if self.footer.shortcut_pages.handle_key(*key) {
+                return (true, true);
+            }
+            let was_keyboard = self.shortcut_guide_is_keyboard();
+            if !view.handle_key(*key, &self.footer_props()) {
+                return (false, false);
+            }
+            if was_keyboard != matches!(view, ShortcutView::Keyboard(_)) {
+                self.footer.shortcut_pages = Default::default();
+            }
             self.footer.mode = FooterMode::ShortcutOverlay(view);
             return (true, true);
         }
@@ -494,6 +505,7 @@ pub(super) struct FooterState {
     pub(super) insert_newline_key: Option<ShortcutHint>,
     pub(super) queue_key: Option<ShortcutHint>,
     pub(super) toggle_shortcuts_key: Option<ShortcutHint>,
+    pub(super) shortcut_pages: shortcut_overlay::GuidePages,
     pub(super) shortcut_guide_keys: super::super::shortcut_overlay::ShortcutGuideKeys,
     pub(super) history_search_key: Option<ShortcutHint>,
     pub(super) reasoning_down_key: Option<ShortcutHint>,

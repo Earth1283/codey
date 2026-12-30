@@ -24,10 +24,12 @@
 //! The live voice strip renders after effort ignition, followed by the Astra sparkle when eligible.
 //! Owned transcripts keep persistent status below the composer and hints on a separate final row.
 //! Shortcut help opens a grouped action list above the composer and can switch to a keyboard.
+//! Up/Down and PageUp/PageDown navigate when the visible guide spans multiple pages.
 //! Its close hint replaces the final shortcuts row so input and persistent status stay anchored.
 //! Escape dismisses visible shortcut help before editing, transcript backtracking, or interruption.
 //! A paste that creates a draft dismisses the guide just like typing.
-//! Fullscreen limits the composer height; wheel browsing preserves the caret until editor input.
+//! Short panes remove vertical draft padding and bound long drafts even in inline mode.
+//! Fullscreen limits the composer height and wheel browsing preserves the caret until editor input.
 //! Transcript interactions borrow the hint footer through `ComposerRenderOptions`;
 //! its resolved presentation drives height, painting, and the focused cursor together.
 //!
@@ -855,6 +857,7 @@ impl ChatComposer {
                 queue_key: default_keymap.primary_hint(KeymapContext::Composer, "queue"),
                 toggle_shortcuts_key: default_keymap
                     .primary_hint(KeymapContext::Composer, "toggle_shortcuts"),
+                shortcut_pages: Default::default(),
                 shortcut_guide_keys: super::shortcut_overlay::ShortcutGuideKeys::from_keymap(
                     &default_keymap,
                     crate::terminal_capabilities::image_paste_shortcut(),
@@ -4071,6 +4074,7 @@ impl ChatComposer {
         let Some(next) = self.empty_prompt_shortcut_toggle(key_event) else {
             return false;
         };
+        self.footer.shortcut_pages = Default::default();
         self.footer.mode = next;
         true
     }
@@ -4795,7 +4799,9 @@ impl ChatComposer {
             }
             (None, None) if self.shortcuts_above_composer(options) => {
                 let props = self.hint_footer_props();
-                super::shortcut_overlay::render(&props, inset_footer_hint_area(popup_rect), buf);
+                self.footer
+                    .shortcut_pages
+                    .render(&props, inset_footer_hint_area(popup_rect), buf);
                 super::shortcut_overlay::close_hint(&props, transcript_hint_area.width)
                     .render(transcript_hint_area, buf);
             }
@@ -4912,7 +4918,7 @@ impl ChatComposer {
         let style = draft_prompt_style();
         let mut block = Block::default().style(style);
         // Mark the padding without guessing a fill that could hide the terminal's cursor.
-        if style.bg.is_none() && !textarea_rect.is_empty() {
+        if style.bg.is_none() && self.draft_padding(options) > 0 && !textarea_rect.is_empty() {
             let gray = crate::terminal_palette::best_color((128, 128, 128));
             if gray != Color::Reset {
                 block = block
@@ -5213,7 +5219,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -5267,7 +5273,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_footer_hint_override(Some(vec![("K".to_string(), "label".to_string())]));
@@ -5305,7 +5311,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_footer_hint_override(Some(vec![("K".to_string(), "label".to_string())]));
@@ -5354,7 +5360,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             enhanced_keys_supported,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         setup(&mut composer);
@@ -5535,7 +5541,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let area = Rect::new(0, 0, 40, 5);
@@ -5557,7 +5563,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_status_line_enabled(/*enabled*/ true);
@@ -5616,7 +5622,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content_with_mention_bindings(
@@ -5644,7 +5650,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content_with_mention_bindings(
@@ -5695,7 +5701,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content_with_mention_bindings(
@@ -5735,7 +5741,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let url = "https://github.com/openai/codex/pull/20252";
@@ -5841,7 +5847,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -5870,7 +5876,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6139,7 +6145,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6168,7 +6174,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_vim_enabled(/*enabled*/ true);
@@ -6219,7 +6225,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ true,
         );
         composer.set_vim_enabled(/*enabled*/ true);
@@ -6248,7 +6254,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ true,
         );
         composer.set_vim_enabled(/*enabled*/ true);
@@ -6280,7 +6286,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ true,
         );
         composer.set_collaboration_modes_enabled(/*enabled*/ true);
@@ -6323,7 +6329,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ true,
         );
         composer.set_vim_enabled(/*enabled*/ true);
@@ -6351,7 +6357,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ true,
         );
         composer.set_vim_enabled(/*enabled*/ true);
@@ -6376,7 +6382,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6423,7 +6429,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6491,7 +6497,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6524,7 +6530,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_steer_enabled(/*enabled*/ true);
@@ -6559,7 +6565,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_steer_enabled(/*enabled*/ true);
@@ -6590,7 +6596,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_steer_enabled(/*enabled*/ true);
@@ -6618,7 +6624,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ true,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_vim_enabled(/*enabled*/ true);
@@ -6686,7 +6692,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6732,7 +6738,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let remote_image_url = Arc::from("https://example.com/one.png");
@@ -6774,7 +6780,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6817,7 +6823,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6857,7 +6863,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_steer_enabled(true);
@@ -6883,7 +6889,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -6913,7 +6919,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_connectors_enabled(/*enabled*/ true);
@@ -6957,7 +6963,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_connectors_enabled(/*enabled*/ true);
@@ -6997,7 +7003,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content("$".to_string(), Vec::new(), Vec::new());
@@ -7716,7 +7722,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content("$".to_string(), Vec::new(), Vec::new());
@@ -7754,7 +7760,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_connectors_enabled(/*enabled*/ true);
@@ -8100,7 +8106,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8345,7 +8351,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8387,7 +8393,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8420,7 +8426,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8463,7 +8469,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8504,7 +8510,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8548,7 +8554,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8597,7 +8603,7 @@ mod tests {
                 /*has_input_focus*/ true,
                 sender,
                 /*enhanced_keys_supported*/ false,
-                "Ask CodeY to do anything".to_string(),
+                "Ask Codey to do anything".to_string(),
                 /*disable_paste_burst*/ false,
             );
             composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
@@ -8650,7 +8656,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8682,7 +8688,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_mentions_v2_enabled(/*enabled*/ true);
@@ -8718,7 +8724,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8749,7 +8755,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8773,7 +8779,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8807,7 +8813,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8856,7 +8862,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8944,7 +8950,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -8989,7 +8995,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9019,7 +9025,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9055,7 +9061,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9088,7 +9094,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9119,7 +9125,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9148,7 +9154,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9182,7 +9188,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_steer_enabled(true);
@@ -9210,7 +9216,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_steer_enabled(true);
@@ -9252,7 +9258,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_steer_enabled(false);
@@ -9297,7 +9303,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9338,7 +9344,7 @@ mod tests {
                 /*has_input_focus*/ true,
                 sender.clone(),
                 /*enhanced_keys_supported*/ false,
-                "Ask CodeY to do anything".to_string(),
+                "Ask Codey to do anything".to_string(),
                 /*disable_paste_burst*/ false,
             );
 
@@ -9446,7 +9452,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9483,7 +9489,7 @@ mod tests {
                 /*has_input_focus*/ true,
                 sender,
                 /*enhanced_keys_supported*/ false,
-                "Ask CodeY to do anything".to_string(),
+                "Ask Codey to do anything".to_string(),
                 /*disable_paste_burst*/ false,
             );
             composer.set_pets_command_enabled(/*enabled*/ true);
@@ -9510,7 +9516,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_service_tier_commands_enabled(/*enabled*/ true);
@@ -9589,7 +9595,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -9637,7 +9643,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_steer_enabled(true);
@@ -9690,7 +9696,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.draft.textarea.insert_str("restore me");
@@ -9728,7 +9734,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_task_running(/*running*/ true);
@@ -9769,7 +9775,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_queue_submissions(/*queue_submissions*/ true);
@@ -9805,7 +9811,7 @@ mod tests {
                 /*has_input_focus*/ true,
                 sender,
                 /*enhanced_keys_supported*/ false,
-                "Ask CodeY to do anything".to_string(),
+                "Ask Codey to do anything".to_string(),
                 /*disable_paste_burst*/ false,
             );
             composer.set_task_running(/*running*/ true);
@@ -9854,7 +9860,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer
@@ -9890,7 +9896,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_task_running(/*running*/ true);
@@ -9923,7 +9929,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let mut keymap = RuntimeKeymap::defaults();
@@ -9949,7 +9955,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_task_running(/*running*/ true);
@@ -9987,7 +9993,7 @@ mod tests {
                 /*has_input_focus*/ true,
                 sender,
                 /*enhanced_keys_supported*/ false,
-                "Ask CodeY to do anything".to_string(),
+                "Ask Codey to do anything".to_string(),
                 /*disable_paste_burst*/ false,
             );
             composer.set_task_running(/*running*/ true);
@@ -10033,7 +10039,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_task_running(/*running*/ true);
@@ -10063,7 +10069,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10088,7 +10094,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10132,7 +10138,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_collaboration_modes_enabled(/*enabled*/ true);
@@ -10154,7 +10160,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_collaboration_modes_enabled(/*enabled*/ true);
@@ -10175,7 +10181,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10207,7 +10213,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10235,7 +10241,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_task_running(/*running*/ false);
@@ -10289,7 +10295,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10339,7 +10345,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_collaboration_modes_enabled(/*enabled*/ true);
@@ -10377,7 +10383,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10656,7 +10662,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10735,7 +10741,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10812,7 +10818,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10854,7 +10860,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10899,7 +10905,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10936,7 +10942,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -10985,7 +10991,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let path = PathBuf::from("/tmp/image1.png");
@@ -11023,7 +11029,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11057,7 +11063,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let remote_image_url = Arc::from("https://example.com/remote.png");
@@ -11091,7 +11097,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let remote_image_urls = vec![
@@ -11123,7 +11129,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11178,7 +11184,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content("hello".to_string(), Vec::new(), Vec::new());
@@ -11260,7 +11266,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11292,7 +11298,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11327,7 +11333,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11352,7 +11358,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11395,7 +11401,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11438,7 +11444,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11481,7 +11487,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11534,7 +11540,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let path = PathBuf::from("/tmp/image2.png");
@@ -11573,7 +11579,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let path = PathBuf::from("/tmp/image_dup.png");
@@ -11602,7 +11608,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         let path = PathBuf::from("/tmp/image3.png");
@@ -11645,7 +11651,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11671,7 +11677,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11731,7 +11737,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11794,7 +11800,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11833,7 +11839,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -11870,7 +11876,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12048,7 +12054,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12073,7 +12079,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12112,7 +12118,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12145,7 +12151,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12175,7 +12181,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12217,7 +12223,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12242,7 +12248,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12267,7 +12273,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_collaboration_modes_enabled(/*enabled*/ true);
@@ -12301,7 +12307,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12345,7 +12351,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content("!git status".to_string(), Vec::new(), Vec::new());
@@ -12365,7 +12371,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content("!git status".to_string(), Vec::new(), Vec::new());
@@ -12385,7 +12391,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
         composer.set_text_content("git status".to_string(), Vec::new(), Vec::new());
@@ -12405,7 +12411,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12433,7 +12439,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12467,7 +12473,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12493,7 +12499,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12520,7 +12526,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12551,7 +12557,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12572,7 +12578,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12597,7 +12603,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12634,7 +12640,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12654,7 +12660,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12699,7 +12705,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 
@@ -12736,7 +12742,7 @@ mod tests {
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         );
 

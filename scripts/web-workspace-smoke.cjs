@@ -47,8 +47,9 @@ const assert = require("node:assert/strict");
           })
         : route.fulfill({ status: 404 }),
     );
-    let updateGoal;
+    let updateGoal, sendEvent;
     await p.routeWebSocket("**/ws", (ws) => {
+      sendEvent = (event) => ws.send(JSON.stringify(event));
       updateGoal = (status) =>
         ws.send(
           JSON.stringify({
@@ -98,7 +99,7 @@ const assert = require("node:assert/strict");
       );
     });
     await p.goto("http://localhost:9000/");
-    await p.getByText("Inbox · 1").waitFor();
+    await p.locator("#inboxButton", { hasText: /Inbox\s*1/ }).waitFor();
 
     await p.getByText("Gone (preview unavailable)").waitFor();
     await p.waitForFunction(
@@ -112,14 +113,24 @@ const assert = require("node:assert/strict");
       "/api/previews/test.png",
     );
     updateGoal("complete");
-    const check = p.locator("#goalBarBadge svg");
-    const dot = p.locator("#goalBarDot");
-    await check.waitFor();
+    const badge = p.locator("#goalBarBadge");
+    await badge.locator(".goal-check").waitFor();
     assert.equal(await p.locator("#goalBarLabel").innerText(), "Complete");
-    assert(await dot.isHidden());
-    updateGoal("active");
-    await dot.waitFor();
-    assert(await check.isHidden());
+    assert.equal(await p.locator("#goalBarDot").count(), 0);
+    for (const [status, icon] of [
+      ["paused", "pause"],
+      ["blocked", "alert"],
+      ["usageLimited", "clock"],
+      ["budgetLimited", "clock"],
+      ["active", "spinner"],
+    ]) {
+      updateGoal(status);
+      await badge.locator(".goal-" + icon).waitFor();
+      assert.equal(await badge.locator("path:visible").count(), 1);
+    }
+    const badgeAnimation = () =>
+      badge.locator("svg").evaluate((el) => getComputedStyle(el).animationName);
+    assert.equal(await badgeAnimation(), "spin-once");
     assert.equal(await p.locator("header #connectionPill").count(), 0);
     assert(await p.locator(".sidebar-footer #connectionPill").isVisible());
     const dialog = p.locator("#workspaceDialog");
@@ -127,8 +138,50 @@ const assert = require("node:assert/strict");
       dialog.evaluate((el) => getComputedStyle(el).animationName);
     await p.locator("#activityButton").click();
     assert.equal(await animation(), "desk-in");
+    const section = (name) => p.locator('[data-activity="' + name + '"]');
+    sendEvent({ type: "turn_started" });
+    sendEvent({
+      type: "turn_plan_updated",
+      plan: {
+        type: "turn_plan",
+        key: "turn-plan",
+        steps: [
+          { status: "completed", step: "Updated the **goal badges**" },
+          { status: "inProgress", step: "Checking `Activity` on mobile" },
+          { status: "pending", step: "Rebuild the CLI" },
+        ],
+      },
+    });
+    await section("now").locator("code").waitFor();
+    assert(await section("now").locator(".goal-spinner").isVisible());
+    assert(await section("done").locator(".goal-check").isVisible());
+    assert.equal(
+      await section("done").locator("strong").innerText(),
+      "goal badges",
+    );
+    assert.match(await section("next").innerText(), /Rebuild the CLI/);
+    sendEvent({ type: "turn_completed", status: "interrupted" });
+    await section("now").getByText("Work was interrupted.").waitFor();
+    assert.match(await section("next").innerText(), /Checking/);
+    sendEvent({ type: "user_message", id: "new", text: "New task" });
+    sendEvent({ type: "turn_started" });
+    sendEvent({
+      type: "assistant_done",
+      id: "progress",
+      markdown: "Reviewing **layout**.",
+    });
+    await section("now").locator("strong").waitFor();
+    assert.doesNotMatch(await dialog.innerText(), /Rebuild the CLI/);
+    sendEvent({
+      type: "assistant_done",
+      id: "checklist",
+      markdown: "- [x] **Reviewed** the layout\n- [ ] Try `/web`",
+    });
+    await section("done").getByText("Reviewed").waitFor();
+    assert.equal(await section("next").locator("code").innerText(), "/web");
     await p.keyboard.press("Escape");
     await p.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await badgeAnimation(), "none");
     await p.locator("#inboxButton").click();
     assert.equal(await animation(), "none");
     await p.keyboard.press("Escape");
@@ -167,9 +220,9 @@ const assert = require("node:assert/strict");
       await p.locator("#workspaceTitle").filter({ hasText: page }).waitFor();
 
       if (page === "Activity") {
-        assert.match(
+        assert.doesNotMatch(
           await p.locator("#workspaceBody").innerText(),
-          /Edited since/,
+          /Verification|Working diff|cargo test|Other sessions/,
         );
       }
       if (page === "Inbox")
@@ -193,9 +246,9 @@ const assert = require("node:assert/strict");
       }
       if (page === "Context") {
         await p.getByPlaceholder("Search workspace files…").fill("lib");
-        await p.getByRole("button", { name: "Pin · lib.rs" }).click();
+        await p.getByRole("button", { name: "Pin lib.rs" }).click();
         assert(
-          await p.getByRole("button", { name: "Unpin · lib.rs" }).isVisible(),
+          await p.getByRole("button", { name: "Unpin lib.rs" }).isVisible(),
         );
       }
       if (page === "Workflows") {
@@ -222,6 +275,70 @@ const assert = require("node:assert/strict");
     await p.getByPlaceholder("Type a command, or search").fill("insig");
     await p.keyboard.press("Enter");
     assert.equal(await p.locator("#workspaceTitle").innerText(), "Insights");
+
+    const paired = await browser.newPage();
+    paired.setDefaultTimeout(5000);
+    paired.on("pageerror", (e) => errors.push(e));
+    let authorized = false;
+    let trusted = false;
+    let pairRequest;
+    await paired.route("**/*", (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/")
+        return route.fulfill({ body: html, contentType: "text/html" });
+      if (pathname === "/api/auth")
+        return route.fulfill({ status: authorized ? 204 : 401 });
+      if (pathname === "/api/pair/restore") {
+        authorized = trusted;
+        return route.fulfill({ status: trusted ? 204 : 401 });
+      }
+      if (pathname === "/api/pair") {
+        pairRequest = route.request().postDataJSON();
+        authorized = trusted = true;
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: {} });
+    });
+    await paired.routeWebSocket("**/ws", (ws) =>
+      ws.send(
+        JSON.stringify({
+          type: "snapshot",
+          snapshot: {
+            threadId: "32345678-abcd-abcd-abcd-123456789012",
+            title: "Interrupted work",
+            cwd: "/home/example",
+            turnStatus: "interrupted",
+            items: [
+              { key: "user-1", type: "user", text: "Fix it" },
+              { key: "asst-1", type: "assistant", markdown: "Half finished" },
+            ],
+          },
+        }),
+      ),
+    );
+    await paired.goto("http://localhost:9000/");
+    const pairing = paired.locator("#pairingDialog");
+    await pairing.waitFor();
+    assert.equal(await paired.locator("#pairingTrust").isChecked(), false);
+    await paired.locator("#pairingCode").fill("12345678");
+    await paired.getByLabel("Trust this browser for 30 days").check();
+    await paired.locator("#pairingSubmit").click();
+    await pairing.waitFor({ state: "hidden" });
+    assert.deepEqual(pairRequest, { code: "12345678", trust: true });
+
+    authorized = false;
+    await paired.reload();
+    await paired.getByText("Half finished").waitFor();
+    assert(await pairing.isHidden());
+    await paired.locator("#activityButton").click();
+    await paired
+      .locator('[data-activity="now"]')
+      .getByText("Work was interrupted.")
+      .waitFor();
+    assert.doesNotMatch(
+      await paired.locator('[data-activity="done"]').innerText(),
+      /Half finished/,
+    );
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

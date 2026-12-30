@@ -11,8 +11,13 @@ Type `/` in an interactive Codey session to browse commands.
 | `/status` | Session configuration, provider and account details, and a usage overview. |
 | `/web [port] [--host 127.0.0.1\|0.0.0.0] [--dangerously-use-unauthed]` | Start the browser remote, bound to `127.0.0.1:9000` with pairing by default. |
 | `/web pair`, `/web status`, `/web stop` | Issue a fresh pairing code, show the listening address, or close the browser remote. |
+| `/web forget` | Stop the listener and revoke all trusted browsers for its port. With no listener running, this clears trust for port 9000. |
 
-Open the web remote in your browser and enter the eight-digit code shown in the terminal. Each code expires after two minutes and can pair one browser. A paired browser can reconnect until the listener stops. Run `/web pair` in the terminal to pair another browser or replace an expired code.
+Open the web remote in your browser and enter the eight-digit code shown in the terminal. Each code expires after two minutes and can pair one browser. By default, a paired browser can reconnect until the listener stops. Run `/web pair` in the terminal to pair another browser or replace an expired code.
+
+On a private device, select **Trust this browser for 30 days** when pairing. After restarting or resuming the CLI, start `/web` again and visit the same URL using the same browser profile. Any session served by that Codey home at that address and port becomes accessible to the trusted browser during this period. Changing the hostname (including switching between `localhost` and `127.0.0.1`), port or scheme requires pairing again.
+
+The browser stores an HttpOnly credential. Codey stores its hash and expiry in `$CODEX_HOME/web-trust-<port>.json` for up to 32 browsers per port. `/web stop` keeps trust. Use `/web forget` while serving that port to disconnect browsers and require fresh codes. Clearing site cookies removes trust from that browser. Use HTTPS or a local SSH tunnel on remote machines before enabling persistent trust.
 
 On a remote machine, use `/web 9000 --host 0.0.0.0` to listen on all IPv4 interfaces. The built-in listener serves HTTP. Use a trusted network, an SSH port forward, or an HTTPS reverse proxy that preserves the original `Host` header for both HTTP and WebSocket requests.
 
@@ -30,7 +35,7 @@ In the terminal, open `/meter` to follow the current plan step, file edits and u
 
 In a paired browser, use **Commands** in the sidebar or press **Alt+K**. The palette opens with four recent or suggested commands. Choose **All commands** to browse, or type to search commands and recent sessions. Use the arrow keys to move, Tab to complete and Enter to run. **Ctrl/Cmd+K** still focuses the composer. Click **Connected** beside the host address to reconnect.
 
-- **Activity** shows the current plan, running commands, working diff totals and recent session statuses. It identifies likely checks by command name and shows the process exit code. A later recorded file edit marks a result as older than the edit. Shell and external file changes may go undetected.
+- **Activity** summarizes what's happening, what's done and what's left. It renders Markdown from the current plan or the assistant's checklist and uses the latest response when no plan is available. Expand longer lists with **Show more**.
 - **Inbox** links to approvals, questions and sessions reporting an error or waiting for input. Browser notifications are opt-in for the current tab. The recent list refreshes every 15 seconds while visible or when notifications are on. Opening a session switches the attached CLI and all its paired browsers. The remote depends on that CLI process.
 - **Replay** steps through the loaded transcript, including retained command output and edits. It never reruns commands or restores files.
 - **Context** opens the source breakdown, forks a chat or requests compaction. Pin paths in this tab to add them back to a draft after compaction. Pins do not automatically send file contents.

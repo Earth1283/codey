@@ -1,5 +1,5 @@
 {
-  description = "Development Nix flake for ClosedAI CodeY";
+  description = "Development Nix flake for ClosedAI Codey";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

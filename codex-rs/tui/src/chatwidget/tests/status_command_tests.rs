@@ -42,13 +42,7 @@ async fn meter_updates_from_live_tokens_and_quota_reads() {
     }));
     chat.finish_status_rate_limit_refresh(request_id, vec![snapshot(/*percent*/ 36.0)]);
     let updated = render_bottom_popup(&chat, /*width*/ 80);
-    for value in [
-        "20,000 total",
-        "7,000 cached",
-        "75% left",
-        "64% left",
-        "█",
-    ] {
+    for value in ["20,000 total", "7,000 cached", "75% left", "64% left", "█"] {
         assert!(updated.contains(value), "missing {value} in {updated}");
     }
     assert!(!updated.contains("Configuration"));

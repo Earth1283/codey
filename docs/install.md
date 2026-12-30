@@ -29,7 +29,7 @@ cargo install --locked dotslash
 # Install nextest for the `just test` helper.
 cargo install --locked cargo-nextest
 
-# Install CodeY to Cargo's bin directory.
+# Install Codey to Cargo's bin directory.
 cargo install --locked --path cli --bin codey
 
 # Launch the TUI with a sample prompt.
@@ -49,7 +49,7 @@ just test
 
 ## Tracing / verbose logging
 
-CodeY is written in Rust, so it honors the `RUST_LOG` environment variable to configure its logging behavior.
+Codey is written in Rust, so it honors the `RUST_LOG` environment variable to configure its logging behavior.
 
 By default, each TUI launch writes its own plaintext diagnostics under `$CODEX_HOME/log/tui/`. Each run keeps its two most recent files, up to 1 MiB each. At startup the TUI removes runs that have been inactive for 72 hours. These files exclude embedded app-server events and spans and use a fixed filter, so `RUST_LOG=off` does not disable them.
 

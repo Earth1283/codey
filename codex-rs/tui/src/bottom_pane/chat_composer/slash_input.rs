@@ -794,7 +794,7 @@ mod tests {
             /*has_input_focus*/ true,
             AppEventSender::new(tx),
             /*enhanced_keys_supported*/ false,
-            "Ask CodeY to do anything".to_string(),
+            "Ask Codey to do anything".to_string(),
             /*disable_paste_burst*/ false,
         )
     }

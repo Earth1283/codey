@@ -14,11 +14,11 @@ Zoomed
 
 
 
+
+
 Working (0s • esc to interrupt)
 
-
 › xchild draft!
-
   GPT-6.3-Astra default · Agent
   tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close
 Restored
@@ -33,11 +33,11 @@ parent-27                                                                       
 parent-28                                                                                                                                                                                            │
                                                                                                                                                                                                      │
 parent-29                                                                                                                                                                                            │
+                                                                                                                                                                                                     │
+parent-30                                                                                                                                                                                            │
                                                                                                                                                                                                      │Working (0s • esc to interrupt)
-                                                                                                                                                                                                     │
-                                                                                                                                                                                                     │
-› xparent draft-!                                                                                                                                                                                    │› xchild draft!
-  second line                                                                                                                                                                                        │
+› xparent draft-!                                                                                                                                                                                    │
+  second line                                                                                                                                                                                        │› xchild draft!
   GPT-6.3-Astra default                                                                                                                                                                              │  GPT-6.3-Astra default · Agent
                                                                                                                                                                                                      │  tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close
 Equalized
@@ -52,10 +52,10 @@ parent-27                                                                       
 parent-28                                                                                          │
                                                                                                    │
 parent-29                                                                                          │
+                                                                                                   │
+parent-30                                                                                          │
                                                                                                    │Working (0s • esc to interrupt)
-                                                                                                   │
-                                                                                                   │
-› xparent draft-!                                                                                  │› xchild draft!
-  second line                                                                                      │
+› xparent draft-!                                                                                  │
+  second line                                                                                      │› xchild draft!
   GPT-6.3-Astra default                                                                            │  GPT-6.3-Astra default · Agent
                                                                                                    │  tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close
