@@ -8,6 +8,8 @@ pub(super) enum SearchMode {
 }
 
 impl SearchMode {
+    pub(super) const ALL: [Self; 3] = [Self::Results, Self::FilesystemOnly, Self::Tools];
+
     pub(super) fn previous(self) -> Self {
         match self {
             Self::Results => Self::Tools,

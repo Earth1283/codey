@@ -936,6 +936,42 @@ async fn slash_popup_paints_pending_text_and_selection_together() -> Result<()> 
 }
 
 #[tokio::test]
+async fn clicking_a_plan_choice_accepts_it_once() -> Result<()> {
+    let (mut app, mut events, _operations) = make_test_app_with_channels().await;
+    let mut server = Box::pin(crate::start_embedded_app_server_for_picker(&app.config)).await?;
+    let mut tui = crate::tui::test_support::make_test_tui()?;
+    tui.set_owned_screen(/*owned*/ true)?;
+    let size = tui.terminal.size()?;
+    complete_plan_turn(&mut app);
+    app.render_owned_transcript(&mut tui, size)?;
+    let row = screen(&tui)
+        .lines()
+        .position(|line| line.contains("› 1. "))
+        .expect("first choice") as u16;
+    while events.try_recv().is_ok() {}
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        assert!(app.chat_widget.has_active_modal());
+        app.handle_tui_event(
+            &mut tui,
+            &mut server,
+            pointer_event(kind, /*column*/ 6, row),
+        )
+        .await?;
+    }
+    assert!(!app.chat_widget.has_active_modal());
+    let submissions = std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|event| matches!(event, AppEvent::SubmitUserMessageWithMode { .. }))
+        .count();
+    assert_eq!(submissions, 1);
+    tui.set_owned_screen(/*owned*/ false)?;
+    server.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn external_editor_waits_for_pending_character_before_handoff() -> Result<()> {
     let mut app = crate::app::test_support::make_test_app().await;
     let mut server = Box::pin(crate::start_embedded_app_server_for_picker(&app.config)).await?;

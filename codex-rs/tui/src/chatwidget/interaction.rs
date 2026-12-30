@@ -80,6 +80,25 @@ impl ChatWidget {
         self.bottom_pane.prepare_composer_mouse(event)
     }
 
+    pub(crate) fn menu_target_at(&self, point: ratatui::layout::Position) -> Option<Rect> {
+        self.bottom_pane.menu_target_at(point)
+    }
+
+    pub(crate) fn handle_menu_mouse(
+        &mut self,
+        event: crossterm::event::MouseEvent,
+    ) -> crate::bottom_pane::MenuInput {
+        let had_view = self.bottom_pane.has_active_view();
+        let input = self.bottom_pane.handle_menu_mouse(event);
+        if had_view
+            && input == crate::bottom_pane::MenuInput::Handled
+            && self.bottom_pane.no_modal_or_popup_active()
+        {
+            self.on_modal_or_popup_closed();
+        }
+        input
+    }
+
     pub(crate) fn agents_navigation_key_available(&self, key: KeyEvent) -> bool {
         self.bottom_pane.agents_navigation_key_available(key)
     }

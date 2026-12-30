@@ -7,6 +7,9 @@ use crate::keymap::KeymapContextSet;
 use crate::render::renderable::Renderable;
 use crate::terminal_program_status::ProgramStatusKind;
 use crossterm::event::KeyEvent;
+use crossterm::event::MouseEvent;
+use ratatui::layout::Position;
+use ratatui::layout::Rect;
 use std::time::Instant;
 
 use super::CancellationEvent;
@@ -77,6 +80,16 @@ pub(crate) trait BottomPaneView: Renderable {
         _activation_key: Option<KeyBinding>,
     ) {
         self.handle_key_event(key_event);
+    }
+
+    /// Handle a pointer event using the last painted layout. Return true when it was consumed.
+    fn handle_mouse(&mut self, _event: MouseEvent) -> bool {
+        false
+    }
+
+    /// The painted area of the clickable target under the pointer.
+    fn mouse_target_at(&self, _point: Position) -> Option<Rect> {
+        None
     }
 
     /// Observe a press or repeat while another view is on top without handling it as input.

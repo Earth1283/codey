@@ -9,13 +9,13 @@ use ratatui::layout::Rect;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
-use ratatui::widgets::WidgetRef;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
+use super::menu_mouse::MenuHit;
 use super::picker_rows::render_rows_single_line;
 use super::picker_usage::SelectionHistory;
 use super::popup_consts::MAX_POPUP_ROWS;
@@ -268,6 +268,20 @@ impl SkillPopup {
         self.state.ensure_visible(len, MAX_POPUP_ROWS.min(len));
     }
 
+    pub(crate) fn step_selection(&mut self, step: isize) {
+        let len = self.filtered_items().len();
+        self.state
+            .step_clamped(step, MAX_POPUP_ROWS.min(len), &vec![true; len]);
+    }
+
+    pub(crate) fn select_row(&mut self, idx: usize) -> bool {
+        let exists = idx < self.filtered_items().len();
+        if exists {
+            self.state.selected_idx = Some(idx);
+        }
+        exists
+    }
+
     pub(crate) fn selected_mention(&self) -> Option<&MentionItem> {
         let matches = self.filtered_items();
         let idx = self.state.selected_idx?;
@@ -363,10 +377,8 @@ impl SkillPopup {
 
         out
     }
-}
 
-impl WidgetRef for SkillPopup {
-    fn render_ref(&self, area: Rect, buf: &mut Buffer) {
+    pub(crate) fn render_ref(&self, area: Rect, buf: &mut Buffer) -> Vec<MenuHit> {
         let (list_area, hint_area) = if area.height > 1 {
             let [list_area, hint_area] =
                 Layout::vertical([Constraint::Length(area.height - 1), Constraint::Length(1)])
@@ -376,7 +388,7 @@ impl WidgetRef for SkillPopup {
             (area, None)
         };
         let rows = self.rows_from_matches(self.filtered());
-        render_rows_single_line(
+        let rendered = render_rows_single_line(
             list_area,
             buf,
             &rows,
@@ -393,6 +405,7 @@ impl WidgetRef for SkillPopup {
             };
             skill_popup_hint_line().render(hint_area, buf);
         }
+        rendered.hits
     }
 }
 

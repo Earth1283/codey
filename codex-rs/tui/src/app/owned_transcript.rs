@@ -895,6 +895,11 @@ impl App {
                 }
             }
             self.paint_centered_dialog(frame);
+            if let Some(mouse) = hover_mouse
+                && self.chat_widget.centered_dialog().is_some()
+            {
+                self.paint_hover(mouse, prepared.area, frame);
+            }
             if virtual_pet
                 && let Some(pet) = self
                     .chat_widget

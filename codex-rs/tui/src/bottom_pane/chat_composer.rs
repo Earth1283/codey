@@ -377,7 +377,6 @@ use ratatui::widgets::Borders;
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::StatefulWidgetRef;
 use ratatui::widgets::Widget;
-use ratatui::widgets::WidgetRef;
 
 use codex_protocol::openai_models::ReasoningEffort;
 
@@ -4735,6 +4734,7 @@ impl ChatComposer {
             footer: footer_rect,
         } = self.layout_with_options(area, options);
         self.render_status_surface(status, buf, options);
+        self.popups.mouse.clear();
         if self.popups.active.is_above_composer()
             && options.command_popup_placement != CommandPopupPlacement::Hidden
         {
@@ -4768,16 +4768,9 @@ impl ChatComposer {
             };
             // Overlay rows must erase both glyphs and styles from the transcript underneath.
             ratatui::widgets::Clear.render(popup_rect, buf);
-            match &self.popups.active {
-                ActivePopup::Command(popup) => popup.render_ref(popup_rect, buf),
-                ActivePopup::Argument(popup) => popup.render_ref(popup_rect, buf),
-                ActivePopup::MentionV2(popup) => popup.render_ref(popup_rect, buf),
-                ActivePopup::File(popup) => popup.render_ref(popup_rect, buf),
-                ActivePopup::Skill(popup) => popup.render_ref(popup_rect, buf),
-                ActivePopup::None => {
-                    unreachable!("only suggestion menus use above-composer placement")
-                }
-            }
+            self.popups
+                .mouse
+                .record(self.popups.active.paint(popup_rect, buf));
         }
         let transcript_hint_area = inset_footer_hint_area(footer_rect);
         let passive = self.passive_hints(options);

@@ -51,6 +51,9 @@ pub(super) enum InputAction {
     Handled,
     ToggleVoice(KeyEvent),
     Mute,
+    Menu {
+        overview_was_open: bool,
+    },
     Key {
         key: KeyEvent,
         overview_was_open: bool,
@@ -184,6 +187,10 @@ impl App {
                 self.control_voice(crate::app_event::VoiceControl::Mute)
                     .await
             }
+            InputAction::Menu { overview_was_open } => {
+                self.finish_overview_visit(app_server, overview_was_open)
+                    .await;
+            }
             InputAction::Key {
                 key,
                 overview_was_open,
@@ -191,19 +198,25 @@ impl App {
             } => {
                 self.handle_key_event(tui, app_server, key).await;
                 self.sync_shortcut_guide_keyboard_mode(tui);
-                if overview_was_open
-                    && self
-                        .chat_widget
-                        .selected_index_for_present_view(agents_overview::AGENTS_OVERVIEW_VIEW_ID)
-                        .is_none()
-                {
-                    self.cancel_cloud_inventory_refresh(app_server).await;
-                }
+                self.finish_overview_visit(app_server, overview_was_open)
+                    .await;
                 if let Some(previous) = dot_draft {
                     self.dot_draft_edited(&previous, tui);
                 }
             }
         }
         Ok(AppRunControl::Continue)
+    }
+
+    pub(super) fn agents_overview_view_is_present(&self) -> bool {
+        self.chat_widget
+            .selected_index_for_present_view(agents_overview::AGENTS_OVERVIEW_VIEW_ID)
+            .is_some()
+    }
+
+    async fn finish_overview_visit(&mut self, app_server: &mut AppServerSession, was_open: bool) {
+        if was_open && !self.agents_overview_view_is_present() {
+            self.cancel_cloud_inventory_refresh(app_server).await;
+        }
     }
 }

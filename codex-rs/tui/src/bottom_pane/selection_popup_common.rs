@@ -18,6 +18,7 @@ use crate::render::RectExt as _;
 use crate::style::accent_style;
 use crate::style::user_message_style;
 
+use super::menu_mouse::MenuHit;
 use super::scroll_state::ScrollState;
 use super::selection_row_layout::SelectionDescriptionLayout;
 use super::selection_row_layout::build_full_line;
@@ -380,13 +381,15 @@ fn adjust_start_for_wrapped_selection_visibility(
 
 /// Counts painted rows and items and reports content hidden outside the viewport.
 /// The line count includes the single-line empty placeholder when shown.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct RenderedRows {
     pub(crate) lines: u16,
     pub(crate) items: usize,
     pub(crate) has_above: bool,
     /// Includes a description whose final wrapped lines were clipped.
     pub(crate) has_below: bool,
+    /// Painted areas of the enabled rows.
+    pub(crate) hits: Vec<MenuHit>,
 }
 
 fn render_rows_inner(
@@ -442,6 +445,7 @@ fn render_rows_inner(
     let mut rendered_lines: u16 = 0;
     let mut rendered_items = 0;
     let mut clipped = false;
+    let mut hits = Vec::new();
     for (i, row) in rows_all.iter().enumerate().skip(start_idx).take(max_items) {
         if cur_y >= area.y + area.height {
             break;
@@ -457,6 +461,7 @@ fn render_rows_inner(
         clipped |= wrapped.len() > usize::from(area.bottom().saturating_sub(cur_y));
 
         // Render the wrapped lines.
+        let top = cur_y;
         let mut rendered_item = false;
         for line in wrapped {
             if cur_y >= area.y + area.height {
@@ -477,6 +482,10 @@ fn render_rows_inner(
         }
         if rendered_item {
             rendered_items += 1;
+            if !row.is_disabled {
+                let painted = Rect::new(area.x, top, area.width, cur_y - top);
+                hits.push(MenuHit::row(i, &row.name, painted));
+            }
         }
     }
 
@@ -485,6 +494,7 @@ fn render_rows_inner(
         items: rendered_items,
         has_above: start_idx > 0,
         has_below: clipped || start_idx + rendered_items < rows_all.len(),
+        hits,
     }
 }
 
@@ -606,6 +616,7 @@ pub(crate) fn render_rows_single_line_with_col_width_mode(
 
     let mut cur_y = area.y;
     let mut rendered_lines: u16 = 0;
+    let mut hits = Vec::new();
     for (i, row) in rows_all
         .iter()
         .enumerate()
@@ -634,15 +645,16 @@ pub(crate) fn render_rows_single_line_with_col_width_mode(
             link.columns.end = link.columns.end.min(visible_width);
             !link.columns.is_empty()
         });
-        (&full_line).render(
-            Rect {
-                x: area.x,
-                y: cur_y,
-                width: area.width,
-                height: 1,
-            },
-            buf,
-        );
+        let painted = Rect {
+            x: area.x,
+            y: cur_y,
+            width: area.width,
+            height: 1,
+        };
+        (&full_line).render(painted, buf);
+        if !row.is_disabled {
+            hits.push(MenuHit::row(i, &row.name, painted));
+        }
         cur_y = cur_y.saturating_add(1);
         rendered_lines = rendered_lines.saturating_add(1);
     }
@@ -652,6 +664,7 @@ pub(crate) fn render_rows_single_line_with_col_width_mode(
         items: rendered_lines as usize,
         has_above: start_idx > 0,
         has_below: start_idx + usize::from(rendered_lines) < rows_all.len(),
+        hits,
     }
 }
 

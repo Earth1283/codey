@@ -23,6 +23,7 @@ use super::candidate::SearchResult;
 use super::candidate::Selection;
 use super::footer::render_footer;
 use super::search_mode::SearchMode;
+use crate::bottom_pane::menu_mouse::MenuHit;
 use crate::bottom_pane::picker_style::render_scroll_indicators;
 use crate::bottom_pane::picker_style::selection_style;
 use crate::bottom_pane::popup_consts::MAX_POPUP_ROWS;
@@ -43,15 +44,14 @@ pub(super) fn render_popup(
     empty_message: &str,
     search_mode: SearchMode,
     query: &str,
-) {
+) -> Vec<MenuHit> {
     ratatui::widgets::Clear.render(area, buf);
     if area.is_empty() {
-        return;
+        return Vec::new();
     }
     // At very short heights, retain the selected result before adding controls.
     if area.height < 4 {
-        render_rows(area, buf, rows, state, empty_message);
-        return;
+        return render_rows(area, buf, rows, state, empty_message).hits;
     }
 
     let content = Rect {
@@ -91,16 +91,19 @@ pub(super) fn render_popup(
             buf,
         );
     }
-    let modes = [
-        SearchMode::Results,
-        SearchMode::FilesystemOnly,
-        SearchMode::Tools,
-    ];
-    let active = modes
+    let active = SearchMode::ALL
         .iter()
         .position(|mode| *mode == search_mode)
         .unwrap_or_default();
-    render_filled_tab_bar(&modes.map(SearchMode::label), active, inset(tabs), buf);
+    let mut hits = render_filled_tab_bar(
+        &SearchMode::ALL.map(SearchMode::label),
+        active,
+        inset(tabs),
+        buf,
+    )
+    .into_iter()
+    .map(|(idx, area)| MenuHit::tab(idx, SearchMode::ALL[idx].label(), area))
+    .collect::<Vec<_>>();
     let query = if query.is_empty() {
         "Type to search mentions"
     } else {
@@ -120,7 +123,7 @@ pub(super) fn render_popup(
                 ..area
             },
             buf,
-            rendered,
+            &rendered,
         );
     }
     render_footer(
@@ -131,6 +134,8 @@ pub(super) fn render_popup(
         }),
         buf,
     );
+    hits.extend(rendered.hits);
+    hits
 }
 
 fn render_rows(
@@ -167,6 +172,7 @@ fn render_rows(
     }
 
     let mut cur_y = area.y;
+    let mut hits = Vec::new();
     let primary_column_width = rows
         .iter()
         .map(primary_text_width)
@@ -179,15 +185,14 @@ fn render_rows(
 
         let selected = Some(idx) == state.selected_idx;
         let line = build_line(row, selected, usize::from(area.width), primary_column_width);
-        line.render(
-            Rect {
-                x: area.x,
-                y: cur_y,
-                width: area.width,
-                height: 1,
-            },
-            buf,
-        );
+        let painted = Rect {
+            x: area.x,
+            y: cur_y,
+            width: area.width,
+            height: 1,
+        };
+        line.render(painted, buf);
+        hits.push(MenuHit::row(idx, &row.display_name, painted));
         cur_y = cur_y.saturating_add(/*rhs*/ 1);
     }
     RenderedRows {
@@ -195,6 +200,7 @@ fn render_rows(
         items: visible_items,
         has_above: start_idx > 0,
         has_below: start_idx + visible_items < rows.len(),
+        hits,
     }
 }
 

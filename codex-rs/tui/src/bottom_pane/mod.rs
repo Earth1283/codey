@@ -137,7 +137,10 @@ pub(crate) use voice_strip::VoiceStripState;
 mod bottom_pane_view;
 mod composer_gap;
 mod effort_ignition;
+mod menu_mouse;
 mod view_stack;
+pub(crate) use menu_mouse::MenuInput;
+pub(crate) use menu_mouse::POINTER_ACTIVATION;
 pub(crate) use view_stack::CenteredView;
 pub(crate) use view_stack::DialogOverlay;
 
@@ -2263,12 +2266,55 @@ impl BottomPane {
         self.composer.clipboard_paste_target(shortcut)
     }
 
-    pub(crate) fn prepare_composer_mouse(&mut self, event: crossterm::event::MouseEvent) -> bool {
+    pub(crate) fn menu_target_at(&self, point: ratatui::layout::Position) -> Option<Rect> {
+        if self.warnings_active() {
+            None
+        } else if let Some(view) = self.active_view() {
+            view.mouse_target_at(point)
+        } else if self.questions.as_ref().is_some_and(|q| q.expanded) {
+            None
+        } else {
+            self.composer.menu_target_at(point)
+        }
+    }
+
+    pub(crate) fn handle_menu_mouse(&mut self, event: crossterm::event::MouseEvent) -> MenuInput {
+        if self.warnings_active() || self.queued_prompt_needs_draw() {
+            return MenuInput::Ignored;
+        }
+        self.release_key_guard_for_mouse(event);
+        if let Some(view) = self.view_stack.last_mut() {
+            if !view.handle_mouse(event) {
+                return MenuInput::Ignored;
+            }
+            if view.is_complete() {
+                let completion = view.completion();
+                self.pop_active_view_with_completion(completion);
+            }
+            self.request_redraw();
+            return MenuInput::Handled;
+        }
+        if self.questions.as_ref().is_some_and(|q| q.expanded) {
+            return MenuInput::Ignored;
+        }
+        let input = self.composer.handle_menu_mouse(event);
+        if input != MenuInput::Ignored {
+            self.record_composer_activity_at(Instant::now());
+            self.request_redraw();
+        }
+        input
+    }
+
+    fn release_key_guard_for_mouse(&mut self, event: crossterm::event::MouseEvent) {
         if event.kind != crossterm::event::MouseEventKind::Moved
             && self.active_view_id() != Some(SESSION_CONFIRMATION_VIEW_ID)
         {
             self.view_transition_key_guard = None;
         }
+    }
+
+    pub(crate) fn prepare_composer_mouse(&mut self, event: crossterm::event::MouseEvent) -> bool {
+        self.release_key_guard_for_mouse(event);
         if self.has_active_view() || self.questions.as_ref().is_some_and(|q| q.expanded) {
             self.composer.end_mouse_drag();
             return false;

@@ -664,7 +664,7 @@ impl Renderable for MultiSelectPicker {
                 "no matches",
                 ColumnWidthConfig::default(),
             );
-            picker_style::render_scroll_indicators(list_area, buf, rendered);
+            picker_style::render_scroll_indicators(list_area, buf, &rendered);
         }
 
         let hint_area = if let Some(preview_line) = &self.preview_line {

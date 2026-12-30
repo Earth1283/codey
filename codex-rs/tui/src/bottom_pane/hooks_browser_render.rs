@@ -74,7 +74,7 @@ fn render_line_rows(
     picker_style::render_scroll_indicators(
         area,
         buf,
-        RenderedRows {
+        &RenderedRows {
             has_above: state.scroll_top > 0,
             has_below: state.scroll_top + visible < rows.len(),
             ..Default::default()

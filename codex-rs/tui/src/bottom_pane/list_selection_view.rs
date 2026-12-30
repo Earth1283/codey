@@ -6,10 +6,12 @@
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyModifiers;
+use crossterm::event::MouseEvent;
 use itertools::Itertools as _;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
+use ratatui::layout::Position;
 use ratatui::layout::Rect;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
@@ -41,6 +43,11 @@ use crate::wrapping::word_wrap_lines;
 use super::CancellationEvent;
 use super::bottom_pane_view::BottomPaneView;
 use super::bottom_pane_view::ViewCompletion;
+use super::menu_mouse::MenuGesture;
+use super::menu_mouse::MenuHit;
+use super::menu_mouse::MenuMouse;
+use super::menu_mouse::MenuTarget;
+use super::menu_mouse::POINTER_ACTIVATION;
 pub(crate) use super::picker_style::PickerSurface;
 use super::picker_style::render_scroll_indicators;
 use super::picker_style::selection_style;
@@ -386,6 +393,7 @@ pub(crate) struct ListSelectionView {
     last_selected_actual_idx: Option<usize>,
     rendered_item_count: Cell<usize>,
     search_cursor: Cell<Option<(u16, u16)>>,
+    mouse: MenuMouse,
     header: Box<dyn Renderable>,
     header_view_all_hint: Option<ShortcutHint>,
     header_gap: u16,
@@ -549,6 +557,7 @@ impl ListSelectionView {
             last_selected_actual_idx: None,
             rendered_item_count: Cell::new(/*value*/ 0),
             search_cursor: Cell::new(/*value*/ None),
+            mouse: MenuMouse::default(),
             header,
             header_view_all_hint: params.header_view_all_hint,
             header_gap: params.header_gap,
@@ -863,7 +872,11 @@ impl ListSelectionView {
         } else {
             (active_idx + 1) % len
         };
-        self.active_tab_idx = Some(next_idx);
+        self.activate_tab(next_idx);
+    }
+
+    fn activate_tab(&mut self, idx: usize) {
+        self.active_tab_idx = Some(idx);
         if self.search_items.is_empty() {
             self.search_query.clear();
         }
@@ -986,6 +999,49 @@ impl ListSelectionView {
         if self.selected_actual_idx() != before {
             self.fire_selection_changed();
         }
+    }
+
+    fn step_selection(&mut self, step: isize) {
+        let before = self.selected_actual_idx();
+        let len = self.visible_len();
+        let enabled = (0..len)
+            .map(|idx| !self.visible_idx_is_disabled(idx))
+            .collect::<Vec<_>>();
+        self.state
+            .step_clamped(step, self.visible_rows(len), &enabled);
+        if self.selected_actual_idx() != before {
+            self.fire_selection_changed();
+        }
+    }
+
+    fn select_visible_row(&mut self, idx: usize) -> bool {
+        if idx >= self.visible_len() || self.visible_idx_is_disabled(idx) {
+            return false;
+        }
+        let before = self.selected_actual_idx();
+        self.state.selected_idx = Some(idx);
+        if self.selected_actual_idx() != before {
+            self.fire_selection_changed();
+        }
+        true
+    }
+
+    /// Let a click choose a row but never accept it, and leave the wheel to the transcript.
+    pub(crate) fn select_with_mouse(&mut self, event: MouseEvent) -> bool {
+        match self.mouse.gesture(event) {
+            MenuGesture::Click(MenuTarget::Row(idx)) => {
+                self.select_visible_row(idx);
+                true
+            }
+            MenuGesture::Click(MenuTarget::Tab(_)) | MenuGesture::Consumed => true,
+            MenuGesture::Step(_) | MenuGesture::Ignored => false,
+        }
+    }
+
+    fn selected_item_requires_confirmation(&self) -> bool {
+        self.selected_actual_idx()
+            .and_then(|idx| self.active_items().get(idx))
+            .is_some_and(|item| item.require_explicit_confirmation)
     }
 
     fn fire_selection_changed(&self) {
@@ -1525,6 +1581,29 @@ impl BottomPaneView for ListSelectionView {
         }
     }
 
+    fn handle_mouse(&mut self, event: MouseEvent) -> bool {
+        match self.mouse.gesture(event) {
+            MenuGesture::Ignored => return false,
+            MenuGesture::Consumed => {}
+            MenuGesture::Step(step) => self.step_selection(step),
+            MenuGesture::Click(MenuTarget::Tab(idx)) => {
+                if self.active_tab_idx != Some(idx) && idx < self.tabs.len() {
+                    self.activate_tab(idx);
+                }
+            }
+            MenuGesture::Click(MenuTarget::Row(idx)) => {
+                if self.select_visible_row(idx) && !self.selected_item_requires_confirmation() {
+                    self.accept(SelectionActionKind::Primary, POINTER_ACTIVATION);
+                }
+            }
+        }
+        true
+    }
+
+    fn mouse_target_at(&self, point: Position) -> Option<Rect> {
+        self.mouse.target_at(point)
+    }
+
     fn handle_paste(&mut self, pasted: String) -> bool {
         if !self.search_field_visible() {
             return false;
@@ -1715,6 +1794,7 @@ impl Renderable for ListSelectionView {
     fn render(&self, area: Rect, buf: &mut Buffer) {
         self.rendered_item_count.set(/*val*/ 0);
         self.search_cursor.set(/*val*/ None);
+        self.mouse.clear();
         if area.height == 0 || area.width == 0 {
             return;
         }
@@ -1862,12 +1942,17 @@ impl Renderable for ListSelectionView {
         }
 
         // -- Tabs --
+        let mut hits = Vec::new();
         if tab_height > 0 {
-            render_tab_bar(
+            let tabs = render_tab_bar(
                 &self.tabs,
                 self.active_tab_idx.unwrap_or(/*default*/ 0),
                 tabs_area,
                 buf,
+            );
+            hits.extend(
+                tabs.into_iter()
+                    .map(|(idx, area)| MenuHit::tab(idx, &self.tabs[idx].label, area)),
             );
         }
 
@@ -1918,7 +2003,7 @@ impl Renderable for ListSelectionView {
                 width: effective_rows_width.max(1),
                 height: list_area.height,
             };
-            let rendered_rows = match self.row_display {
+            let mut rendered_rows = match self.row_display {
                 SelectionRowDisplay::Wrapped => render_rows_with_col_width_mode(
                     render_area,
                     buf,
@@ -1939,6 +2024,7 @@ impl Renderable for ListSelectionView {
                 ),
             };
             self.rendered_item_count.set(rendered_rows.items);
+            hits.append(&mut rendered_rows.hits);
             if above_area.height > 0 && below_area.height > 0 {
                 render_scroll_indicators(
                     Rect::new(
@@ -1948,10 +2034,11 @@ impl Renderable for ListSelectionView {
                         below_area.bottom().saturating_sub(above_area.y),
                     ),
                     buf,
-                    rendered_rows,
+                    &rendered_rows,
                 );
             }
         }
+        self.mouse.record(hits);
 
         // -- Side content (preview panel) --
         if let Some(sw) = side_w {

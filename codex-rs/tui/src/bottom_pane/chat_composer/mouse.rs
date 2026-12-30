@@ -4,8 +4,12 @@
 //! Selection release follows the transcript/footer copy policy while keeping editable text selected.
 //! Explicit copy preserves the draft and cursor, and clears after confirmed delivery.
 //! Wheel browsing uses the current viewport without changing popup or selection ownership.
+//! Clicking a suggestion selects it, then the caller routes the key that accepts it.
 
 use super::*;
+use crate::bottom_pane::menu_mouse::MenuGesture;
+use crate::bottom_pane::menu_mouse::MenuInput;
+use crate::bottom_pane::menu_mouse::MenuTarget;
 use crate::clipboard_copy::CopyStatus;
 use crate::clipboard_copy::worker::CopyResult;
 use crate::tui::SelectionCopy;
@@ -13,6 +17,7 @@ use crate::tui::TuiEvent;
 use crossterm::event::MouseButton;
 use crossterm::event::MouseEvent;
 use crossterm::event::MouseEventKind;
+use ratatui::layout::Position;
 
 /// The input that will receive clipboard text, independent of a search preview.
 #[derive(Debug, PartialEq, Eq)]
@@ -132,12 +137,46 @@ impl ChatComposer {
             return false;
         }
         if matches!(event.kind, MouseEventKind::Down(_)) {
-            if let Some(pasted) = self.draft.paste_burst.flush_before_modified_input() {
-                self.apply_paste(pasted);
-            }
-            self.draft.paste_burst.clear_window_after_non_char();
+            self.settle_typing();
         }
         true
+    }
+
+    fn settle_typing(&mut self) {
+        if let Some(pasted) = self.draft.paste_burst.flush_before_modified_input() {
+            self.apply_paste(pasted);
+        }
+        self.draft.paste_burst.clear_window_after_non_char();
+    }
+
+    pub(crate) fn menu_target_at(&self, point: Position) -> Option<Rect> {
+        self.popups
+            .active()
+            .then(|| self.popups.mouse.target_at(point))
+            .flatten()
+    }
+
+    pub(crate) fn handle_menu_mouse(&mut self, event: MouseEvent) -> MenuInput {
+        if !self.draft.input_enabled || self.query_active() || !self.popups.active() {
+            return MenuInput::Ignored;
+        }
+        let gesture = self.popups.mouse.gesture(event);
+        match gesture {
+            MenuGesture::Ignored => return MenuInput::Ignored,
+            MenuGesture::Consumed => {
+                if matches!(event.kind, MouseEventKind::Down(_)) {
+                    self.settle_typing();
+                }
+            }
+            MenuGesture::Step(step) => self.popups.active.step_selection(step),
+            MenuGesture::Click(MenuTarget::Tab(idx)) => self.popups.active.select_tab(idx),
+            MenuGesture::Click(MenuTarget::Row(idx)) => {
+                if let Some(key) = self.popups.active.select_row(idx) {
+                    return MenuInput::Accept(key);
+                }
+            }
+        }
+        MenuInput::Handled
     }
 
     /// Dispatch after preparation and rendering have refreshed the viewport.

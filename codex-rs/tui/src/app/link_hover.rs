@@ -76,6 +76,9 @@ impl App {
         if !buf.area.contains(point) {
             return None;
         }
+        if let Some(area) = self.menu_target_at(point) {
+            return Some((vec![area], None));
+        }
         let passive = self
             .conversation_frame
             .side_pane()
@@ -395,6 +398,12 @@ impl App {
                 .link_hover
                 .mouse
                 .is_some_and(|mouse| self.transcript_link_at(mouse).is_some())
+            || self
+                .hover_pointer(tui, tui.link_hover.mouse)
+                .is_some_and(|mouse| {
+                    self.menu_target_at((mouse.column, mouse.row).into())
+                        .is_some()
+                })
         {
             PointerShape::Link
         } else {

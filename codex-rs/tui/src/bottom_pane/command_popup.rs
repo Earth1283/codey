@@ -3,8 +3,8 @@ use std::collections::HashMap;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::widgets::WidgetRef;
 
+use super::menu_mouse::MenuHit;
 use super::picker_style::selection_style;
 use super::popup_consts::MAX_POPUP_ROWS;
 use super::scroll_state::ScrollState;
@@ -326,6 +326,27 @@ impl CommandPopup {
             .ensure_visible(matches_len, MAX_POPUP_ROWS.min(matches_len));
     }
 
+    pub(crate) fn step_selection(&mut self, step: isize) {
+        let enabled = self
+            .filtered_items()
+            .iter()
+            .map(|item| self.unavailable_reason(item).is_none())
+            .collect::<Vec<_>>();
+        self.state
+            .step_clamped(step, MAX_POPUP_ROWS.min(enabled.len()), &enabled);
+    }
+
+    pub(crate) fn select_row(&mut self, idx: usize) -> bool {
+        let available = self
+            .filtered_items()
+            .get(idx)
+            .is_some_and(|item| self.unavailable_reason(item).is_none());
+        if available {
+            self.state.selected_idx = Some(idx);
+        }
+        available
+    }
+
     /// Remember the row even if it is temporarily disabled.
     pub(super) fn current_item(&self) -> Option<CommandItem> {
         self.state
@@ -366,6 +387,20 @@ impl CommandPopup {
         }
         None
     }
+
+    pub(crate) fn render_ref(&self, area: Rect, buf: &mut Buffer) -> Vec<MenuHit> {
+        let rows = self.rows_from_matches(self.filtered());
+        render_rows_with_col_width_mode(
+            area,
+            buf,
+            &rows,
+            &self.state,
+            MAX_POPUP_ROWS,
+            "no matches",
+            COMMAND_COLUMN_WIDTH,
+        )
+        .hits
+    }
 }
 
 impl CommandItem {
@@ -388,21 +423,6 @@ impl CommandItem {
             Self::Builtin(cmd) => cmd.description(),
             Self::ServiceTier(command) => &command.description,
         }
-    }
-}
-
-impl WidgetRef for CommandPopup {
-    fn render_ref(&self, area: Rect, buf: &mut Buffer) {
-        let rows = self.rows_from_matches(self.filtered());
-        render_rows_with_col_width_mode(
-            area,
-            buf,
-            &rows,
-            &self.state,
-            MAX_POPUP_ROWS,
-            "no matches",
-            COMMAND_COLUMN_WIDTH,
-        );
     }
 }
 

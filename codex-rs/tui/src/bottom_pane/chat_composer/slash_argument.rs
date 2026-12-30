@@ -14,7 +14,6 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyModifiers;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::widgets::WidgetRef;
 
 use super::ActivePopup;
 use super::ChatComposer;
@@ -22,12 +21,14 @@ use super::InputResult;
 use super::RestrictedInputMode;
 use super::parent_owned_command_is_allowed;
 use super::parse_slash_name;
+use crate::bottom_pane::menu_mouse::MenuHit;
 use crate::bottom_pane::picker_style::selection_style;
 use crate::bottom_pane::popup_consts::MAX_POPUP_ROWS;
 use crate::bottom_pane::scroll_state::ScrollState;
+use crate::bottom_pane::selection_popup_common::ColumnWidthConfig;
 use crate::bottom_pane::selection_popup_common::GenericDisplayRow;
 use crate::bottom_pane::selection_popup_common::measure_rows_height;
-use crate::bottom_pane::selection_popup_common::render_rows;
+use crate::bottom_pane::selection_popup_common::render_rows_with_col_width_mode;
 use crate::bottom_pane::slash_commands::SlashCommandItem;
 use crate::bottom_pane::slash_commands::builtins_for_input;
 use crate::key_hint::KeyBindingListExt;
@@ -135,14 +136,26 @@ impl ArgumentPopup {
             .collect()
     }
 
+    pub(super) fn step_selection(&mut self, step: isize) {
+        let len = self.matches.len();
+        self.state
+            .step_clamped(step, MAX_POPUP_ROWS.min(len), &vec![true; len]);
+    }
+
+    pub(super) fn select_row(&mut self, idx: usize) -> bool {
+        let exists = idx < self.matches.len();
+        if exists {
+            self.state.selected_idx = Some(idx);
+        }
+        exists
+    }
+
     pub(super) fn calculate_required_height(&self, width: u16) -> u16 {
         measure_rows_height(&self.rows(), &self.state, MAX_POPUP_ROWS, width)
     }
-}
 
-impl WidgetRef for ArgumentPopup {
-    fn render_ref(&self, area: Rect, buf: &mut Buffer) {
-        render_rows(
+    pub(super) fn render_ref(&self, area: Rect, buf: &mut Buffer) -> Vec<MenuHit> {
+        render_rows_with_col_width_mode(
             area,
             buf,
             &self.rows(),
@@ -155,7 +168,9 @@ impl WidgetRef for ArgumentPopup {
                 (_, Some(ServerNames::Ready(names))) if names.is_empty() => "No MCP servers",
                 _ => "No matches",
             },
-        );
+            ColumnWidthConfig::default(),
+        )
+        .hits
     }
 }
 

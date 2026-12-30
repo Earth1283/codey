@@ -421,7 +421,7 @@ impl Renderable for StatusView {
         render_scroll_indicators(
             gutter,
             buf,
-            RenderedRows {
+            &RenderedRows {
                 has_above: offset > 0,
                 has_below: offset + viewport.height < tab.lines.len(),
                 ..Default::default()

@@ -252,6 +252,7 @@ mod input;
 mod link_hover;
 mod loaded_threads;
 mod managed_worktree_creation;
+mod menu_mouse;
 mod misalignment_policy;
 mod model_defaults;
 pub(crate) use model_defaults::server_provider;
@@ -1424,6 +1425,19 @@ impl App {
             draws_history,
             defer_inline_draw,
         } = frame;
+        if let TuiEvent::Mouse(mouse) = event {
+            let overview_was_open = self.agents_overview_view_is_present();
+            match self.handle_menu_mouse(tui, mouse)? {
+                crate::bottom_pane::MenuInput::Ignored => {}
+                crate::bottom_pane::MenuInput::Handled => {
+                    return Ok(InputAction::Menu { overview_was_open });
+                }
+                crate::bottom_pane::MenuInput::Accept(key) => {
+                    self.routed_key_activation = Some(crate::bottom_pane::POINTER_ACTIVATION);
+                    event = TuiEvent::Key(key);
+                }
+            }
+        }
         let idle_draw = matches!(event, TuiEvent::Draw);
         // Transcript interactions consume otherwise-unhandled keys; let enabled voice controls
         // reach App.
@@ -1579,11 +1593,7 @@ impl App {
                     }
                 }
                 TuiEvent::Key(key_event) => {
-                    let overview_id = agents_overview::AGENTS_OVERVIEW_VIEW_ID;
-                    let overview_was_open = self
-                        .chat_widget
-                        .selected_index_for_present_view(overview_id)
-                        .is_some();
+                    let overview_was_open = self.agents_overview_view_is_present();
                     return Ok(InputAction::Key {
                         key: key_event,
                         overview_was_open,

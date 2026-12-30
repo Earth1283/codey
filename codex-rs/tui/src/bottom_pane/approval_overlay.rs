@@ -57,7 +57,9 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
+use crossterm::event::MouseEvent;
 use ratatui::buffer::Buffer;
+use ratatui::layout::Position;
 use ratatui::layout::Rect;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
@@ -614,6 +616,15 @@ impl BottomPaneView for ApprovalOverlay {
         if let Some(idx) = self.list.take_last_selected_index() {
             self.apply_selection(idx);
         }
+    }
+
+    /// A stray click must not decide a request, so the keyboard still confirms the choice.
+    fn handle_mouse(&mut self, event: MouseEvent) -> bool {
+        self.list.select_with_mouse(event)
+    }
+
+    fn mouse_target_at(&self, point: Position) -> Option<Rect> {
+        self.list.mouse_target_at(point)
     }
 
     fn on_ctrl_c(&mut self) -> CancellationEvent {
@@ -2716,6 +2727,43 @@ mod tests {
             }
         }
         assert_eq!(decision, Some(CommandExecutionApprovalDecision::Accept));
+    }
+
+    #[test]
+    fn click_highlights_a_decision_and_enter_confirms_it() {
+        let (tx_raw, mut rx) = unbounded_channel::<AppEvent>();
+        let tx = AppEventSender::new(tx_raw);
+        let mut view = make_overlay(make_exec_request(), tx, Features::with_defaults());
+        let screen = render_overlay_lines(&view, /*width*/ 80);
+        let row = screen
+            .lines()
+            .position(|line| line.contains("2. "))
+            .expect("second decision") as u16;
+        let mouse = |kind| MouseEvent {
+            kind,
+            column: 6,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        for kind in [
+            crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left),
+        ] {
+            assert!(view.handle_mouse(mouse(kind)));
+        }
+        assert!(!view.handle_mouse(mouse(crossterm::event::MouseEventKind::ScrollUp)));
+        assert!(!view.is_complete());
+        assert!(rx.try_recv().is_err());
+
+        view.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        let decision = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|event| match event {
+            AppEvent::SubmitThreadOp {
+                op: Op::ExecApproval { decision, .. },
+                ..
+            } => Some(decision),
+            _ => None,
+        });
+        assert_eq!(decision, Some(CommandExecutionApprovalDecision::Cancel));
     }
 }
 

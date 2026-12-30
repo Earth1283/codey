@@ -6,8 +6,8 @@ use codex_utils_fuzzy_match::fuzzy_match;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use ratatui::widgets::WidgetRef;
 
+use super::menu_mouse::MenuHit;
 use super::picker_rows::render_rows_single_line;
 use super::popup_consts::MAX_POPUP_ROWS;
 use super::scroll_state::ScrollState;
@@ -94,6 +94,20 @@ impl FileSearchPopup {
         self.state.ensure_visible(len, len.min(MAX_POPUP_ROWS));
     }
 
+    pub(crate) fn step_selection(&mut self, step: isize) {
+        let len = self.matches.len();
+        self.state
+            .step_clamped(step, MAX_POPUP_ROWS.min(len), &vec![true; len]);
+    }
+
+    pub(crate) fn select_row(&mut self, idx: usize) -> bool {
+        let exists = idx < self.matches.len();
+        if exists {
+            self.state.selected_idx = Some(idx);
+        }
+        exists
+    }
+
     pub(crate) fn selected_match(&self) -> Option<&FileMatch> {
         self.state
             .selected_idx
@@ -109,10 +123,8 @@ impl FileSearchPopup {
 
         self.matches.len().clamp(/*min*/ 1, MAX_POPUP_ROWS) as u16 + 2
     }
-}
 
-impl WidgetRef for &FileSearchPopup {
-    fn render_ref(&self, area: Rect, buf: &mut Buffer) {
+    pub(crate) fn render_ref(&self, area: Rect, buf: &mut Buffer) -> Vec<MenuHit> {
         // Convert matches to GenericDisplayRow, translating indices to usize at the UI boundary.
         let rows_all: Vec<GenericDisplayRow> = if self.matches.is_empty() {
             Vec::new()
@@ -182,7 +194,8 @@ impl WidgetRef for &FileSearchPopup {
             &self.state,
             MAX_POPUP_ROWS,
             empty_message,
-        );
+        )
+        .hits
     }
 }
 

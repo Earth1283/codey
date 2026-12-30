@@ -5,8 +5,14 @@ use super::slash_argument::ArgumentPopup;
 use crate::bottom_pane::command_popup::CommandPopup;
 use crate::bottom_pane::file_search_popup::FileSearchPopup;
 use crate::bottom_pane::mentions_v2::MentionV2Popup;
+use crate::bottom_pane::menu_mouse::MenuHit;
+use crate::bottom_pane::menu_mouse::MenuMouse;
 use crate::bottom_pane::skill_popup::SkillPopup;
 use crate::bottom_pane::textarea::TextArea;
+use crossterm::event::KeyCode;
+use crossterm::event::KeyEvent;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use std::ops::Range;
 
 /// One token occurrence whose autocomplete popup should remain hidden.
@@ -92,6 +98,7 @@ pub(super) struct PopupState {
     pub(super) refresh_cloud_plugins: bool,
     pub(super) active_plugin_query: Option<char>,
     pub(super) active: ActivePopup,
+    pub(super) mouse: MenuMouse,
     pub(super) model_command_description: Option<String>,
     pub(super) daybreak_command_description: Option<&'static str>,
     pub(super) dismissed_command_token: Option<String>,
@@ -124,6 +131,48 @@ impl ActivePopup {
     /// Shared suggestion menus render above the draft and retain its status footer.
     pub(super) fn is_above_composer(&self) -> bool {
         !matches!(self, Self::None)
+    }
+
+    pub(super) fn paint(&self, area: Rect, buf: &mut Buffer) -> Vec<MenuHit> {
+        match self {
+            Self::None => Vec::new(),
+            Self::Command(popup) => popup.render_ref(area, buf),
+            Self::Argument(popup) => popup.render_ref(area, buf),
+            Self::File(popup) => popup.render_ref(area, buf),
+            Self::Skill(popup) => popup.render_ref(area, buf),
+            Self::MentionV2(popup) => popup.render_ref(area, buf),
+        }
+    }
+
+    pub(super) fn step_selection(&mut self, step: isize) {
+        match self {
+            Self::None => {}
+            Self::Command(popup) => popup.step_selection(step),
+            Self::Argument(popup) => popup.step_selection(step),
+            Self::File(popup) => popup.step_selection(step),
+            Self::Skill(popup) => popup.step_selection(step),
+            Self::MentionV2(popup) => popup.step_selection(step),
+        }
+    }
+
+    pub(super) fn select_tab(&mut self, idx: usize) {
+        if let Self::MentionV2(popup) = self {
+            popup.select_tab(idx);
+        }
+    }
+
+    /// Select a clicked row and return the key that accepts it.
+    pub(super) fn select_row(&mut self, idx: usize) -> Option<KeyEvent> {
+        let (selected, accept) = match self {
+            Self::None => return None,
+            Self::Command(popup) => (popup.select_row(idx), KeyCode::Enter),
+            // Enter submits the literal draft here; Tab inserts the suggestion.
+            Self::Argument(popup) => (popup.select_row(idx), KeyCode::Tab),
+            Self::File(popup) => (popup.select_row(idx), KeyCode::Enter),
+            Self::Skill(popup) => (popup.select_row(idx), KeyCode::Enter),
+            Self::MentionV2(popup) => (popup.select_row(idx), KeyCode::Enter),
+        };
+        selected.then(|| accept.into())
     }
 
     pub(super) fn required_height(&self, width: u16, footer_total_height: u16) -> u16 {

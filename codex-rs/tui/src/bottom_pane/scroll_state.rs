@@ -118,6 +118,20 @@ impl ScrollState {
         });
     }
 
+    /// Move to the nearest enabled row in the direction of `step`, stopping at either end.
+    pub fn step_clamped(&mut self, step: isize, visible_rows: usize, enabled: &[bool]) {
+        let len = enabled.len();
+        let next = match self.selected_idx {
+            None => (0..len).find(|&idx| enabled[idx]),
+            Some(current) if step < 0 => (0..current.min(len)).rev().find(|&idx| enabled[idx]),
+            Some(current) => (current.saturating_add(1)..len).find(|&idx| enabled[idx]),
+        };
+        if next.is_some() {
+            self.selected_idx = next;
+            self.ensure_visible(len, visible_rows);
+        }
+    }
+
     /// Move selection up by one visible page, clamping at the first row.
     ///
     /// Page movement intentionally does not wrap. It mirrors terminal list
@@ -223,6 +237,18 @@ mod tests {
         s.apply_vertical_action(ListAction::MoveDown, len, vis);
         assert_eq!(s.selected_idx, Some(0));
         assert_eq!(s.scroll_top, 0);
+    }
+
+    #[test]
+    fn stepping_skips_disabled_rows_and_stops_at_the_ends() {
+        let enabled = [false, true, false, true, false];
+        let mut s = ScrollState::new();
+        let mut visited = Vec::new();
+        for step in [1, 1, 1, -1, -1] {
+            s.step_clamped(step, /*visible_rows*/ 2, &enabled);
+            visited.push(s.selected_idx);
+        }
+        assert_eq!(visited, [Some(1), Some(3), Some(3), Some(1), Some(1)]);
     }
 
     #[test]

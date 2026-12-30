@@ -14,6 +14,7 @@ use super::selection_popup_common as rows;
 use super::selection_popup_common::ColumnWidthConfig;
 use super::selection_popup_common::ColumnWidthMode;
 use super::selection_popup_common::GenericDisplayRow;
+use super::selection_popup_common::RenderedRows;
 use super::selection_row_layout::SelectionDescriptionLayout;
 use crate::render::Insets;
 use crate::render::RectExt;
@@ -54,7 +55,7 @@ pub(super) fn render_rows(
         empty_message,
         COLUMNS,
     );
-    picker_style::render_scroll_indicators(area, buf, rendered);
+    picker_style::render_scroll_indicators(area, buf, &rendered);
     rendered.lines.saturating_add(/*rhs*/ 2).min(area.height)
 }
 
@@ -65,7 +66,7 @@ pub(super) fn render_rows_single_line(
     state: &ScrollState,
     max_results: usize,
     empty_message: &str,
-) -> u16 {
+) -> RenderedRows {
     let body = area.inset(Insets::vh(u16::from(area.height >= 3), /*h*/ 0));
     let rendered = rows::render_rows_single_line_with_col_width_mode(
         body,
@@ -76,8 +77,8 @@ pub(super) fn render_rows_single_line(
         empty_message,
         COLUMNS,
     );
-    picker_style::render_scroll_indicators(area, buf, rendered);
-    rendered.lines.saturating_add(/*rhs*/ 2).min(area.height)
+    picker_style::render_scroll_indicators(area, buf, &rendered);
+    rendered
 }
 
 /// Keep headers and search above a list, yielding optional gaps on short screens.

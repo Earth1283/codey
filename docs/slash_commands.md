@@ -1,6 +1,6 @@
 # Slash commands
 
-Type `/` in an interactive Codey session to browse commands.
+Type `/` in an interactive Codey session to browse commands. In full-screen mode you can also click a command to run it, or scroll the list with the wheel. Clicking a choice in an approval prompt only highlights it; press Enter to confirm.
 
 | Command | Opens |
 | --- | --- |

@@ -336,3 +336,39 @@ fn selection_release_reports_only_clipboard_result() {
         assert_eq!(composer.draft.textarea.mouse_selection_range(), selection);
     }
 }
+
+#[test]
+fn clicking_a_suggestion_routes_the_key_that_accepts_it() {
+    let (mut composer, _rx) = new_test_composer();
+    composer.handle_paste("/stat".into());
+    let area = Rect::new(
+        /*x*/ 0, /*y*/ 0, /*width*/ 80, /*height*/ 16,
+    );
+    let mut buf = Buffer::empty(area);
+    composer.render(area, &mut buf);
+    let row = (0..area.height)
+        .find(|&y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+                .contains("/status ")
+        })
+        .expect("visible command");
+    let event = |kind| MouseEvent {
+        kind,
+        column: 4,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    assert_eq!(
+        composer.handle_menu_mouse(event(Down(Left))),
+        MenuInput::Handled
+    );
+    assert_eq!(composer.current_text(), "/stat");
+    assert_eq!(
+        composer.handle_menu_mouse(event(Up(Left))),
+        MenuInput::Accept(KeyCode::Enter.into())
+    );
+    let (result, _) = composer.handle_key_event(KeyCode::Enter.into());
+    assert_eq!(result, InputResult::Command(SlashCommand::Status));
+}

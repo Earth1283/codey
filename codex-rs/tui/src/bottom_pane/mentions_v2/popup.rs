@@ -3,7 +3,6 @@
 use codex_file_search::FileMatch;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::widgets::WidgetRef;
 
 use super::candidate::Candidate;
 use super::candidate::SearchResult;
@@ -12,6 +11,7 @@ use super::filter::filtered_candidates;
 use super::render::POPUP_HEIGHT;
 use super::render::render_popup;
 use super::search_mode::SearchMode;
+use crate::bottom_pane::menu_mouse::MenuHit;
 use crate::bottom_pane::popup_consts::MAX_POPUP_ROWS;
 use crate::bottom_pane::scroll_state::ScrollState;
 
@@ -84,6 +84,27 @@ impl Popup {
         self.state.ensure_visible(len, MAX_POPUP_ROWS.min(len));
     }
 
+    pub(crate) fn step_selection(&mut self, step: isize) {
+        let len = self.rows.len();
+        self.state
+            .step_clamped(step, MAX_POPUP_ROWS.min(len), &vec![true; len]);
+    }
+
+    pub(crate) fn select_row(&mut self, idx: usize) -> bool {
+        let exists = idx < self.rows.len();
+        if exists {
+            self.state.selected_idx = Some(idx);
+        }
+        exists
+    }
+
+    pub(crate) fn select_tab(&mut self, idx: usize) {
+        if let Some(mode) = SearchMode::ALL.get(idx) {
+            self.search_mode = *mode;
+            self.refresh_rows();
+        }
+    }
+
     pub(crate) fn previous_search_mode(&mut self) {
         self.search_mode = self.search_mode.previous();
         self.refresh_rows();
@@ -111,10 +132,8 @@ impl Popup {
         self.state.clamp_selection(len);
         self.state.ensure_visible(len, MAX_POPUP_ROWS.min(len));
     }
-}
 
-impl WidgetRef for Popup {
-    fn render_ref(&self, area: Rect, buf: &mut Buffer) {
+    pub(crate) fn render_ref(&self, area: Rect, buf: &mut Buffer) -> Vec<MenuHit> {
         render_popup(
             area,
             buf,
@@ -123,7 +142,7 @@ impl WidgetRef for Popup {
             self.file_search.empty_message(),
             self.search_mode,
             &self.query,
-        );
+        )
     }
 }
 
