@@ -133,10 +133,8 @@ jobs:
         uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           path: codex-rs/target
-          key: nightly-target-v1-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-${{ hashFiles('codex-rs/Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            nightly-target-v1-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-${{ hashFiles('codex-rs/Cargo.lock') }}-
-            nightly-target-v1-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-
+          # Git mtimes can make changed sources look older than another commit's build artifacts.
+          key: nightly-target-v2-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-${{ hashFiles('codex-rs/Cargo.lock') }}-${{ github.sha }}
 
       - name: Prepare APT cache directories (Linux musl)
         if: contains(matrix.target, 'linux-musl')
@@ -233,7 +231,20 @@ jobs:
           fi
           "$PYTHON" "${GITHUB_WORKSPACE}/.github/scripts/prebuilt_v8_source.py" --metadata-only
 
-      - name: Build codey binary
+      - name: Build codey binary (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          STABLE_GIT_COMMIT: ${{ github.sha }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          bin_dir="${RUNNER_TEMP}/codey-bin"
+          PATH="${bin_dir}:${PATH}" ./compile.sh --release --locked --color --target "$TARGET" \
+            --bin-dir "$bin_dir" -- --config "${RUNNER_TEMP}/v8-metadata.toml"
+
+      - name: Build codey binary (macOS and Windows)
+        if: runner.os != 'Linux'
         working-directory: codex-rs
         shell: bash
         run: |
@@ -347,7 +358,7 @@ jobs:
         uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           path: codex-rs/target
-          key: nightly-target-v1-${{ runner.os }}-${{ matrix.target }}-${{ steps.rustc_info.outputs.hash }}-${{ hashFiles('codex-rs/Cargo.lock') }}-${{ github.sha }}
+          key: ${{ steps.target_cache.outputs.cache-primary-key }}
 
       - name: Upload release archive
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0

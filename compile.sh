@@ -46,6 +46,7 @@ fi
   SOURCED="$_codey_sourced"
 
   PROFILE="dev-small"
+  TARGET_TRIPLE=""
   BIN_DIR="${CODEY_BIN_DIR:-$HOME/.local/bin}"
   LOCKED=0
   COLOR_MODE="auto"
@@ -61,6 +62,7 @@ Options:
   --release           Build with the release profile (target/release/codey)
   --dev               Build with the dev profile (target/debug/codey)
   --profile <name>    Build with a custom Cargo profile (default: dev-small)
+  --target <triple>   Build for the specified Rust target
   --bin-dir <dir>     Directory for the `codey` symlink (default: $CODEY_BIN_DIR or ~/.local/bin)
   --locked            Pass --locked to cargo build
   --color             Force colored output
@@ -101,6 +103,14 @@ EOF
           exit 1
         fi
         shift
+        ;;
+      --target)
+        if [[ $# -lt 2 || -z "${2:-}" ]]; then
+          echo "Error: --target requires a target triple." >&2
+          exit 1
+        fi
+        TARGET_TRIPLE="$2"
+        shift 2
         ;;
       --bin-dir)
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
@@ -196,6 +206,9 @@ EOF
     TARGET_SUBDIR="debug"
   else
     TARGET_SUBDIR="$PROFILE"
+  fi
+  if [[ -n "$TARGET_TRIPLE" ]]; then
+    TARGET_SUBDIR="$TARGET_TRIPLE/$TARGET_SUBDIR"
   fi
 
   BUILT_BIN="$WORKSPACE_DIR/target/$TARGET_SUBDIR/codey"
@@ -319,6 +332,9 @@ EOF
   fi
   if [[ "$LOCKED" -eq 1 ]]; then
     CARGO_ARGS+=(--locked)
+  fi
+  if [[ -n "$TARGET_TRIPLE" ]]; then
+    CARGO_ARGS+=(--target "$TARGET_TRIPLE")
   fi
   if [[ ${#EXTRA_CARGO_ARGS[@]} -gt 0 ]]; then
     CARGO_ARGS+=("${EXTRA_CARGO_ARGS[@]}")
