@@ -85,6 +85,9 @@ impl App {
         let Some(input) = self.prepare_tui_event(tui, app_server, incoming)? else {
             return Ok(AppRunControl::Continue);
         };
+        if Box::pin(self.handle_widget_canvas_event(tui, app_server, &input.event)).await? {
+            return Ok(AppRunControl::Continue);
+        }
         if self.handle_divider_event(tui, &input.event).await? {
             return Ok(AppRunControl::Continue);
         }

@@ -203,6 +203,7 @@ pub(crate) enum OpenState {
 }
 
 /// An agent displayed in the shared sidebar chooser.
+#[derive(Clone)]
 pub(crate) struct AgentRow {
     pub(crate) id: ThreadId,
     pub(crate) name: String,

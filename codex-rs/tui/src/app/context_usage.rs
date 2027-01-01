@@ -51,11 +51,51 @@ impl App {
         });
     }
 
+    pub(super) fn read_context_usage_for_widget(&mut self, app_server: &mut AppServerSession) {
+        let Some(thread_id) = self.current_displayed_thread_id() else {
+            self.widget_telemetry.context_loading = false;
+            self.widget_telemetry.context_error =
+                Some("Start or resume a session to view context breakdown.".to_string());
+            return;
+        };
+        self.widget_telemetry.context_loading = true;
+        self.widget_telemetry.context_error = None;
+        self.widget_telemetry.context_thread_id = Some(thread_id);
+        let key = ThreadKey {
+            backend_id: app_server.backend_id(),
+            thread_id,
+        };
+        let request = ClientRequest::ThreadContextUsage {
+            request_id: app_server.next_request_id(),
+            params: ThreadContextUsageParams {
+                thread_id: thread_id.to_string(),
+            },
+        };
+        let handle = app_server.request_handle();
+        self.chat_widget.event_sender().send_when_ready(async move {
+            let result = tokio::time::timeout(
+                Duration::from_secs(10),
+                handle.request_typed::<ThreadContextUsageResponse>(request),
+            )
+            .await
+            .map_err(|_| "The context usage request timed out.".to_string())
+            .and_then(|result| {
+                result.map_err(|error| format!("Could not read context usage: {error}"))
+            });
+            AppEvent::WidgetContextUsageLoaded { key, result }
+        });
+    }
+
     pub(super) fn show_context_usage(
         &mut self,
         from_web: bool,
         result: Result<ThreadContextUsageResponse, String>,
     ) {
+        if let Ok(usage) = &result
+            && let Some(thread_id) = self.current_displayed_thread_id()
+        {
+            self.widget_telemetry.record_context_usage(thread_id, usage);
+        }
         let text = match result {
             Ok(usage) => format_usage(usage),
             Err(error) if !from_web => {

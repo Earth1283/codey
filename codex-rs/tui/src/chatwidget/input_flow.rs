@@ -110,7 +110,7 @@ impl ChatWidget {
                 if matches!(cmd,
                     SlashCommand::Keymap | SlashCommand::Theme | SlashCommand::Config
                     | SlashCommand::Tui | SlashCommand::Experimental
-                    | SlashCommand::Memories | SlashCommand::Pets
+                    | SlashCommand::Memories | SlashCommand::Pets | SlashCommand::Widgets
                 )
         );
         let follow_transcript = match &input_result {
@@ -127,6 +127,7 @@ impl ChatWidget {
                 | SlashCommand::Title
                 | SlashCommand::Status
                 | SlashCommand::Meter
+                | SlashCommand::Widgets
                 | SlashCommand::Statusline
                 | SlashCommand::Theme,
             ) => false,

@@ -423,6 +423,7 @@ mod tests {
                 SlashCommand::Mention,
                 SlashCommand::Status,
                 SlashCommand::Meter,
+                SlashCommand::Widgets,
                 SlashCommand::Context,
                 SlashCommand::Daemon,
                 SlashCommand::Rc,

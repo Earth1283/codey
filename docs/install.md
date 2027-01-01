@@ -10,6 +10,10 @@
 
 ### Build from source
 
+For the fastest local build and link on `PATH`, run `./compile.sh` from the repository root. It builds with `--profile dev-small` (stripped, no debuginfo) and symlinks `~/.local/bin/codey` to `codex-rs/target/dev-small/codey`.
+
+> **Toolchain & disk-space tip**: Run `cargo` commands from inside `codex-rs/` so rustup activates the toolchain pinned in `codex-rs/rust-toolchain.toml`. For local tests, pass `--profile dev-small` (e.g., `cargo test --profile dev-small -p codex-tui`) so they reuse `codex-rs/target/dev-small` instead of creating a separate ~22 GB `codex-rs/target/debug` cache. If `codex-rs/target/debug` already exists and you need disk space, `rm -rf codex-rs/target/debug` removes it safely without affecting `./compile.sh`.
+
 Cargo uses the Rust toolchain pinned in `codex-rs/rust-toolchain.toml`. On Linux, install a C/C++ toolchain, CMake, `pkg-config`, and the OpenSSL development libraries.
 
 ```bash

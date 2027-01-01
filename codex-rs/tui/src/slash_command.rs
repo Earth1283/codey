@@ -58,6 +58,8 @@ pub enum SlashCommand {
     Mention,
     Status,
     Meter,
+    #[strum(to_string = "widgets", serialize = "widget")]
+    Widgets,
     Context,
     Daemon,
     #[strum(to_string = "rc", serialize = "remote")]
@@ -137,6 +139,7 @@ impl SlashCommand {
             SlashCommand::Warnings => "view retained warnings and diagnostic details",
             SlashCommand::Status => "show current session configuration and token usage",
             SlashCommand::Meter => "show live token, context, and usage limits",
+            SlashCommand::Widgets => "toggle and arrange live workflow widgets",
             SlashCommand::Context => "show what is using the context window",
             SlashCommand::Cd => "change the current working directory",
             SlashCommand::Pwd => "show the current working directory",
@@ -216,6 +219,7 @@ impl SlashCommand {
                 | SlashCommand::Pwd
                 | SlashCommand::Usage
                 | SlashCommand::Pets
+                | SlashCommand::Widgets
                 | SlashCommand::Side
                 | SlashCommand::Btw
                 | SlashCommand::Resume
@@ -238,6 +242,7 @@ impl SlashCommand {
                 | SlashCommand::Mention
                 | SlashCommand::Status
                 | SlashCommand::Meter
+                | SlashCommand::Widgets
                 | SlashCommand::Context
                 | SlashCommand::Daemon
                 | SlashCommand::Rc
@@ -271,6 +276,7 @@ impl SlashCommand {
             self,
             Self::Warnings
                 | Self::Config
+                | Self::Widgets
                 | Self::Rc
                 | Self::Web
                 | Self::Feedback
@@ -293,6 +299,7 @@ impl SlashCommand {
                 | SlashCommand::Exit
                 | SlashCommand::Status
                 | SlashCommand::Meter
+                | SlashCommand::Widgets
                 | SlashCommand::Context
                 | SlashCommand::Rc
                 | SlashCommand::Web
@@ -349,6 +356,7 @@ impl SlashCommand {
             | SlashCommand::Hooks
             | SlashCommand::Status
             | SlashCommand::Meter
+            | SlashCommand::Widgets
             | SlashCommand::Context
             | SlashCommand::Daemon
             | SlashCommand::Rc
@@ -433,6 +441,8 @@ mod tests {
     fn pet_alias_parses_to_pets_command() {
         assert_eq!(SlashCommand::Pets.command(), "pets");
         assert_eq!(SlashCommand::from_str("pet"), Ok(SlashCommand::Pets));
+        assert_eq!(SlashCommand::Widgets.command(), "widgets");
+        assert_eq!(SlashCommand::from_str("widget"), Ok(SlashCommand::Widgets));
     }
 
     #[test]

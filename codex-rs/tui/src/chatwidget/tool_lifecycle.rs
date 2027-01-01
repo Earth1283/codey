@@ -224,7 +224,8 @@ impl ChatWidget {
             status,
             codex_app_server_protocol::PatchApplyStatus::Completed
         ) {
-            self.activity.edited(changes.len());
+            self.activity
+                .edited_paths(changes.iter().map(|change| change.path.as_str()));
         }
         // If the patch was successful, just let the "Edited" block stand.
         // Otherwise, add a failure block.
@@ -245,6 +246,7 @@ impl ChatWidget {
         else {
             return;
         };
+        self.activity.mcp_call_started(&id, &server, &tool);
         self.flush_answer_stream_with_separator();
         let invocation = McpInvocation {
             server,
@@ -339,6 +341,12 @@ impl ChatWidget {
         let Some(history) = McpHistory::from_item(item) else {
             return;
         };
+        self.activity.mcp_call_finished(
+            &history.id,
+            &history.invocation.server,
+            &history.invocation.tool,
+            history.result.is_err(),
+        );
         let pending = self.transcript.mcp_calls.remove(&history.id);
         if history.invocation.is_computer_activity() {
             let call = history_cell::new_active_mcp_tool_call(

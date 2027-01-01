@@ -293,6 +293,7 @@ impl ChatWidget {
             pending_terminal_restore: None,
             mcp_startup_status: None,
             mcp_startup_last_diagnostics: HashMap::new(),
+            mcp_server_states: std::collections::BTreeMap::new(),
             connectors: ConnectorsState::default(),
             ide_context: IdeContextState::default(),
             plugins_cache: PluginsCacheState::default(),

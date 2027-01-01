@@ -265,7 +265,7 @@ mod dynamic_activity;
 mod empty_state_policy;
 pub(crate) use self::connectors::ConnectorScopeGeneration;
 use self::connectors::ConnectorsState;
-mod activity;
+pub(crate) mod activity;
 mod exec_state;
 use self::exec_state::RunningCommand;
 use self::exec_state::UnifiedExecProcessSummary;
@@ -706,6 +706,8 @@ pub(crate) struct ChatWidget {
     mcp_startup_status: Option<HashMap<(String, Option<String>), McpStartupStatus>>,
     /// Last diagnostic per server, so replayed terminal updates are only reported once.
     mcp_startup_last_diagnostics: HashMap<(String, Option<String>), McpStartupStatus>,
+    /// Persistent per-server MCP health across startup rounds for workflow widgets.
+    mcp_server_states: std::collections::BTreeMap<(String, Option<String>), McpStartupStatus>,
     connectors: ConnectorsState,
     ide_context: IdeContextState,
     /// Plugin requests share the account boundary across thread binding and cwd changes.
@@ -2213,6 +2215,21 @@ impl ChatWidget {
         self.token_info.as_ref()
     }
 
+    pub(crate) fn activity_snapshot(&self) -> activity::ActivitySnapshot {
+        self.activity.snapshot()
+    }
+
+    pub(crate) fn current_status_header(&self) -> &str {
+        &self.status_state.current_status.header
+    }
+
+    pub(crate) fn effective_context_window(&self) -> Option<i64> {
+        self.token_info
+            .as_ref()
+            .and_then(|ti| ti.model_context_window)
+            .or_else(|| self.status_line_context_window_size())
+    }
+
     pub(crate) fn primary_rate_limit_snapshot(&self) -> Option<&RateLimitSnapshotDisplay> {
         self.rate_limit_snapshots_by_limit_id
             .get("codex")
@@ -2227,6 +2244,88 @@ impl ChatWidget {
 
     pub(crate) fn current_approval_policy(&self) -> codex_app_server_protocol::AskForApproval {
         self.config.permissions.approval_policy.value().into()
+    }
+
+    pub(crate) fn approval_policy_label(&self) -> String {
+        match self.current_approval_policy() {
+            codex_app_server_protocol::AskForApproval::Never => "never".to_owned(),
+            codex_app_server_protocol::AskForApproval::OnRequest => "on-request".to_owned(),
+            codex_app_server_protocol::AskForApproval::UnlessTrusted => "unless-trusted".to_owned(),
+            codex_app_server_protocol::AskForApproval::Granular { .. } => "granular".to_owned(),
+        }
+    }
+
+    pub(crate) fn sandbox_policy_label(&self) -> String {
+        if let Some(active) = self
+            .confirmed_permissions
+            .as_ref()
+            .and_then(|confirmed| confirmed.active.as_ref())
+            .cloned()
+            .or_else(|| self.config.permissions.active_permission_profile())
+        {
+            return active.id;
+        }
+        let profile = self
+            .confirmed_permissions
+            .as_ref()
+            .map(|confirmed| confirmed.profile.clone())
+            .unwrap_or_else(|| self.config.permissions.effective_permission_profile());
+        if profile == codex_protocol::models::PermissionProfile::Disabled {
+            "full-access".to_owned()
+        } else {
+            "sandboxed".to_owned()
+        }
+    }
+
+    pub(crate) fn session_cwd_display(&self) -> String {
+        let cwd = self.session_cwd().inferred_native_path_string();
+        std::path::Path::new(&cwd)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or(cwd)
+    }
+
+    pub(crate) fn mcp_server_snapshots(
+        &self,
+    ) -> Vec<crate::widgets_canvas::renderers::McpServerSnapshot> {
+        use crate::widgets_canvas::renderers::McpServerHealth;
+        use crate::widgets_canvas::renderers::McpServerSnapshot;
+
+        let activity = self.activity.snapshot();
+        self.mcp_server_states
+            .iter()
+            .map(|((name, env_id), status)| {
+                let label = crate::app_server_approval_conversions::mcp_server_label(
+                    name,
+                    env_id.as_deref(),
+                );
+                let key = match env_id {
+                    Some(env) => format!("{name}@{env}"),
+                    None => name.clone(),
+                };
+                let state = match status {
+                    McpStartupStatus::Ready => McpServerHealth::Ready,
+                    McpStartupStatus::Starting => McpServerHealth::Starting,
+                    McpStartupStatus::Failed { error, .. } => {
+                        McpServerHealth::Failed(error.clone())
+                    }
+                    McpStartupStatus::Cancelled => McpServerHealth::Cancelled,
+                };
+                let call_count = activity
+                    .mcp_calls
+                    .iter()
+                    .filter(|call| call.server == *name || call.server == label)
+                    .count();
+                McpServerSnapshot {
+                    key,
+                    label,
+                    state,
+                    call_count,
+                }
+            })
+            .collect()
     }
 
     pub(crate) fn is_plan_mode(&self) -> bool {

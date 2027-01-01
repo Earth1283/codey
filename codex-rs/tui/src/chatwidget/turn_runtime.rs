@@ -685,6 +685,7 @@ impl ChatWidget {
             .find(|item| matches!(item.status, StepStatus::InProgress))
             .map_or("", |item| item.step.as_str());
         self.activity.plan(completed, total, current);
+        self.activity.set_plan(&update);
         self.transcript.last_plan_progress = (total > 0).then_some((completed, total));
         self.refresh_status_surfaces();
         self.add_to_history(history_cell::new_plan_update(update));

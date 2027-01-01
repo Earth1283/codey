@@ -6,6 +6,7 @@ Type `/` in an interactive Codey session to browse commands. In full-screen mode
 | --- | --- |
 | `/settings` or `/config` | Searchable settings for appearance, notifications, input, sessions, text selection, and models. Use the left and right arrow keys to change groups and `/` to search across them. |
 | `/meter` | Live session token counts and context capacity. When the provider reports usage limits, Codey shows the remaining allowance and reset times. |
+| `/widgets [auto\|on\|off\|toggle\|dock\|reset\|add <name>\|hide <name>]` | Toggle and arrange draggable, resizable workflow widgets (Plan, Activity, Context & Usage with linear pacing, and Subagents). Auto-enables on large terminals (`>= 150x36`). |
 | `/context` | Estimated tokens in the current model context, broken down by source. Available in the terminal and browser. |
 | `/usage` | ChatGPT account analytics and usage resets where available, with an entry for the usage meter. |
 | `/status` | Session configuration, provider and account details, and a usage overview. |
@@ -32,6 +33,28 @@ For an overview of Codex CLI slash commands, see [this documentation](https://de
 ## Workspace tools
 
 In the terminal, open `/meter` to follow the current plan step, file edits and up to five recent command exits alongside token usage.
+
+### Workflow widgets
+
+On large fullscreen terminals, Codey displays live, mouse-driven workflow widgets alongside the conversation.
+
+- **Activation**: Controlled by `[tui] widgets` in `config.toml` (`auto` by default, `on`, or `off`). In `auto` mode, widgets appear automatically at `>= 150×36` (and hide non-destructively when the terminal shrinks). In `on` mode, widgets stay enabled down to `100×24`. Use `/widgets` to open the picker, or pass inline args: `/widgets on`, `off`, `auto`, `toggle`, `dock`, `reset`, `add <name>`, or `hide <name>`.
+- **Default docked widgets**:
+  - **Plan / Checklist** (`plan`): Live `update_plan` steps, completion bar, and active-step spinner.
+  - **Activity & Commands** (`activity`): Running and recent commands with durations, exit status, and edited file counts.
+  - **Context & Usage** (`usage`): Context window gauge and 5h/weekly rate-limit bars with an inline colored vertical tick showing expected linear pace (`elapsed / window`). Resizing the card larger expands elapsed window labels, safe remaining burn rate, session token breakdowns, a clickable `[↻ Refresh]` button, and per-meter exhaustion estimates (e.g., `Your usage is estimated to run out in ...`).
+  - **Subagents / Tasks** (`subagents`): Live spawn tree statuses; click a row to focus or open that subagent.
+- **Additional opt-in widgets** (enable via `/widgets` picker or `/widgets add <name>`):
+  - **Session & Controls** (`session`): Clickable Model/effort and Permissions rows, active `/goal` and `/web` remote controls (`[Start]`, `[Pair]`, `[Stop]`), `[Diff]`, and `[Compact]` with an inline `[✓ Confirm compact]` / `[× Cancel]` confirmation step.
+  - **Visual Settings** (`settings`): Tactile mouse-driven settings panel with `Look` / `Input` / `Alerts` tabs, visual toggle switches, segmented pill selectors, a live syntax-highlighted theme swatch with `◀` / `▶` theme cycler, and a draggable mouse scroll-speed slider.
+  - **MCP & Servers** (`mcp`): Live MCP server health (persisted across startup rounds), click any server row to expand/collapse inline diagnostics or recent server calls, recent MCP tool activity, and `[Inspect /mcp]` / `[Verbose]` chips.
+  - **Host Resources** (`system`): Live Linux CPU, memory (excluding reclaimable page cache), load average, and hoverable block sparklines with `[Pause]`/`[Resume]` and `[↻ Refresh]`.
+  - **Context Breakdown** (`context`): Color-coded stacked bar of context window categories (`ThreadContextUsage`), bidirectional hover highlighting between bar segments and category rows, `[↻ Refresh]`, and `[Compact]` with inline confirmation.
+- **Mouse controls**:
+  - Drag a widget's **title bar** to detach it into a floating card (with z-order bring-to-front and magnetic edge snapping). Drag near the right edge to see the drop-zone preview and snap it back into the rail.
+  - Double-click a title bar or click `↗` / `⊞` to pop out or dock; `▾` / `▸` collapses or expands; `×` hides the widget.
+  - Drag the **right-rail divider**, **horizontal splitters** between docked cards, or a floating card's **right edge**, **bottom edge**, or **bottom-right `◢` corner** to resize. Scroll with the mouse wheel directly inside any widget.
+- **Persistence**: Mode (`auto`, `on`, `off`) is saved in `config.toml` under `[tui] widgets`. Widget positions, sizes, rail width, z-order, visibility, and collapsed state are saved in `$CODEX_HOME/tui-widgets-layout.json`.
 
 In a paired browser, use **Commands** in the sidebar or press **Alt+K**. The palette opens with four recent or suggested commands. Choose **All commands** to browse, or type to search commands and recent sessions. Use the arrow keys to move, Tab to complete and Enter to run. **Ctrl/Cmd+K** still focuses the composer. Click **Connected** beside the host address to reconnect.
 

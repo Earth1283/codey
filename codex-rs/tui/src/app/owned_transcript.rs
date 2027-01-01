@@ -46,6 +46,7 @@ use ratatui::widgets::Widget;
 pub(super) struct ConversationFrame {
     inset: Option<Rect>,
     pub(super) command_center: Option<Rect>,
+    pub(super) widget_rail: Option<Rect>,
     pub(super) sidebar: Option<sidebar::SidebarLayout>,
     pub(super) chat_strip: Option<Rect>,
     pub(super) restore_header: Option<Rect>,
@@ -61,6 +62,7 @@ impl ConversationFrame {
     pub(super) fn has_caller_inset(&self) -> bool {
         self.inset.is_some()
             && self.command_center.is_none()
+            && self.widget_rail.is_none()
             && self.sidebar.is_none()
             && self.chat_strip.is_none()
             && self.restore_header.is_none()
@@ -346,6 +348,7 @@ impl App {
         }
         let frames = tui.frame_requester();
         if self.conversation_frame.command_center.is_some()
+            || self.conversation_frame.widget_rail.is_some()
             || self.conversation_frame.sidebar.is_some()
             || self.conversation_frame.chat_strip.is_some()
             || self.conversation_frame.restore_header.is_some()
@@ -381,6 +384,17 @@ impl App {
             (None, Some(viewport))
         };
         self.conversation_frame.command_center = center;
+        let sidebar_wants_open = self
+            .sidebar()
+            .is_some_and(|pane| pane.visible_content().is_some());
+        let widget_rail = if caller_inset.is_none() {
+            available
+                .and_then(|area| self.widget_canvas.allocate_rail(viewport, area, sidebar_wants_open))
+        } else {
+            None
+        };
+        let available = widget_rail.map_or(available, |alloc| Some(alloc.content));
+        self.conversation_frame.widget_rail = widget_rail.map(|alloc| alloc.rail);
         let content = available.unwrap_or_default();
         let layout = available.and_then(|area| sidebar::paint_layout(self, tui, area));
         let displayed = self.current_displayed_thread_id();
@@ -426,7 +440,8 @@ impl App {
             caller_inset
                 .or(live)
                 .or(restore_header.map(|areas| areas[1]))
-                .or(center.map(|_| content)),
+                .or(center.map(|_| content))
+                .or(widget_rail.map(|_| content)),
             &frames,
         );
         self.conversation_frame.sidebar = layout;
@@ -511,6 +526,14 @@ impl App {
         prepared.floating_shortcuts = hud.is_some();
         let virtual_pet =
             preserve_pet && tui.terminal.virtual_image_base.is_some() && hud.is_none();
+        let widget_canvas_active = caller_inset.is_none() && self.widget_canvas.is_active_for(viewport);
+        if widget_canvas_active {
+            self.maybe_refresh_widget_telemetry(&frames);
+            self.widget_canvas.observe_pointer(pointer);
+        } else {
+            self.widget_canvas.clear_painted();
+        }
+        let widget_data = widget_canvas_active.then(|| self.widget_data_context(&frames));
         let mut painted = PaintedConversation::default();
         self.chat_widget.begin_steer_hint_draw();
         tui.draw_with_shortcut_hud(screen_size.height, hud, |frame| {
@@ -893,6 +916,10 @@ impl App {
                         highlight_center,
                     );
                 }
+            }
+            if let Some(widget_data) = &widget_data {
+                self.widget_canvas
+                    .paint(frame, viewport, widget_rail, widget_data);
             }
             self.paint_centered_dialog(frame);
             if let Some(mouse) = hover_mouse

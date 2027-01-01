@@ -37,8 +37,8 @@ use crate::slash_command::SlashCommand;
 mod mcp;
 mod named;
 
-pub(super) fn choices(command: SlashCommand) -> &'static [&'static str] {
-    match command {
+pub(super) fn choices(command: SlashCommand) -> Vec<String> {
+    let static_choices: &[&str] = match command {
         SlashCommand::Raw => &["on", "off"],
         SlashCommand::Web => &[
             "9000",
@@ -57,8 +57,10 @@ pub(super) fn choices(command: SlashCommand) -> &'static [&'static str] {
         SlashCommand::Goal => crate::bottom_pane::slash_commands::GOAL_CONTROLS,
         SlashCommand::Mcp => &["verbose", "login"],
         SlashCommand::Pets => &["off"],
+        SlashCommand::Widgets => return crate::widgets_canvas::widget_slash_choices(),
         _ => &[],
-    }
+    };
+    static_choices.iter().map(|s| (*s).to_owned()).collect()
 }
 
 #[derive(PartialEq)]
@@ -233,15 +235,9 @@ impl ChatComposer {
             return None;
         }
         let end = start + args.find(char::is_whitespace).unwrap_or(args.len());
-        let (range, mut choices) = if on_first_line && cursor <= end && !choices(command).is_empty()
-        {
-            (
-                start..end,
-                choices(command)
-                    .iter()
-                    .map(|value| (*value).to_owned())
-                    .collect(),
-            )
+        let static_values = choices(command);
+        let (range, mut choices) = if on_first_line && cursor <= end && !static_values.is_empty() {
+            (start..end, static_values)
         } else {
             named::target(text, cursor, start, command, &self.model_speeds)?
         };

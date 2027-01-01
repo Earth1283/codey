@@ -22,6 +22,10 @@ pub(crate) enum PointerShape {
     Default = 1,
     Link,
     Resize,
+    ResizeVertical,
+    ResizeDiagonal,
+    Grab,
+    Grabbing,
 }
 
 #[derive(Default)]
@@ -82,6 +86,10 @@ impl LinkPointer {
                 PointerShape::Default => b"\x1b]22;default\x1b\\",
                 PointerShape::Link => b"\x1b]22;pointer\x1b\\",
                 PointerShape::Resize => b"\x1b]22;ew-resize\x1b\\",
+                PointerShape::ResizeVertical => b"\x1b]22;ns-resize\x1b\\",
+                PointerShape::ResizeDiagonal => b"\x1b]22;nwse-resize\x1b\\",
+                PointerShape::Grab => b"\x1b]22;grab\x1b\\",
+                PointerShape::Grabbing => b"\x1b]22;grabbing\x1b\\",
             })
             .and_then(|()| writer.flush());
         if result.is_err() {

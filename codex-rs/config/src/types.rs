@@ -995,6 +995,19 @@ where
     Ok(width)
 }
 
+/// Controls the interactive workflow widget canvas in fullscreen TUI mode.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WidgetsMode {
+    /// Automatically show workflow widgets on large terminals (>= 150 cols x 36 rows).
+    #[default]
+    Auto,
+    /// Keep workflow widgets enabled whenever the terminal meets the minimum canvas size.
+    On,
+    /// Disable workflow widgets.
+    Off,
+}
+
 /// Collection of settings that are specific to the TUI.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -1086,6 +1099,11 @@ pub struct Tui {
     #[serde(default)]
     #[schemars(range(min = 1, max = 99))]
     pub sidebar_width_percent: Option<u8>,
+
+    /// Controls the interactive workflow widget canvas on large terminals (`auto`, `on`, `off`).
+    /// Defaults to `auto`.
+    #[serde(default)]
+    pub widgets: WidgetsMode,
 
     /// Mouse wheel speed multiplier for transcript scrolling, based on one row per event.
     /// Defaults to `1.0`. Positive fractional values slow scrolling; values above `1.0` speed it up.

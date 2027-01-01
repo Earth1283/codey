@@ -352,6 +352,7 @@ mod voice_owner;
 #[path = "app/warnings_tests.rs"]
 mod warnings_tests;
 mod web_remote;
+mod widgets_canvas;
 mod working_directory;
 mod workspace_hud;
 
@@ -697,6 +698,8 @@ pub(crate) struct App {
     /// Exact sidebar allocation at the terminal width where the width preset was applied.
     exact_sidebar_width: Option<(u16, u16)>,
     divider_drag: Option<side_pane::DividerDrag>,
+    widget_canvas: crate::widgets_canvas::WidgetCanvasState,
+    widget_telemetry: widgets_canvas::WidgetTelemetryState,
     pane_resize: Option<side_pane::PaneResize>,
     passive_link_drag: Option<(ThreadId, Rect)>,
     sidebar_press: Option<side_focus::SidebarPress>,

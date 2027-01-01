@@ -122,6 +122,28 @@ fn failed_write_is_retried_and_cleanup_remains_armed() {
 }
 
 #[test]
+fn widget_pointer_shapes_emit_expected_osc22_sequences() {
+    let pointer = LinkPointer::default();
+    let cases = [
+        (PointerShape::Grab, b"\x1b]22;grab\x1b\\".as_slice()),
+        (PointerShape::Grabbing, b"\x1b]22;grabbing\x1b\\".as_slice()),
+        (
+            PointerShape::ResizeVertical,
+            b"\x1b]22;ns-resize\x1b\\".as_slice(),
+        ),
+        (
+            PointerShape::ResizeDiagonal,
+            b"\x1b]22;nwse-resize\x1b\\".as_slice(),
+        ),
+    ];
+    for (shape, expected) in cases {
+        let mut output = Vec::new();
+        pointer.update(&mut output, shape).unwrap();
+        assert_eq!(output, expected);
+    }
+}
+
+#[test]
 fn motion_survives_repaint_but_not_drag_focus_loss_resize_or_resume() {
     let mouse = MouseEvent {
         kind: MouseEventKind::Moved,

@@ -680,6 +680,7 @@ impl ChatWidget {
             SlashCommand::Warnings => self.app_event_tx.send(AppEvent::OpenWarnings),
             SlashCommand::Status => self.open_status_display(super::status_view::Mode::Status),
             SlashCommand::Meter => self.open_status_display(super::status_view::Mode::Meter),
+            SlashCommand::Widgets => self.app_event_tx.send(AppEvent::WidgetsCommand(None)),
             SlashCommand::Context => self
                 .app_event_tx
                 .send(AppEvent::ReadContextUsage { from_web: false }),
@@ -1306,6 +1307,10 @@ impl ChatWidget {
             SlashCommand::Pets if !trimmed.is_empty() => {
                 self.select_pet_by_id(args);
             }
+            SlashCommand::Widgets if !trimmed.is_empty() => {
+                self.app_event_tx
+                    .send(AppEvent::WidgetsCommand(Some(args)));
+            }
             _ => self.dispatch_command_from_source(cmd, source),
         }
         if source == SlashCommandDispatchSource::Live && cmd != SlashCommand::Goal {
@@ -1504,6 +1509,7 @@ impl ChatWidget {
             SlashCommand::Ide
             | SlashCommand::Status
             | SlashCommand::Meter
+            | SlashCommand::Widgets
             | SlashCommand::Context
             | SlashCommand::Daemon
             | SlashCommand::Rc

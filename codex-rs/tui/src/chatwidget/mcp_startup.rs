@@ -44,6 +44,7 @@ impl ChatWidget {
         server: (String, Option<String>),
         status: McpStartupStatus,
     ) {
+        self.mcp_server_states.insert(server.clone(), status.clone());
         let report_diagnostic = if status.is_diagnostic() {
             self.mcp_startup_last_diagnostics
                 .insert(server.clone(), status.clone())

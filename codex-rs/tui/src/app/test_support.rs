@@ -234,6 +234,11 @@ pub(crate) async fn make_test_app() -> Box<App> {
         zoomed_thread: None,
         exact_sidebar_width: None,
         divider_drag: None,
+        widget_canvas: crate::widgets_canvas::WidgetCanvasState::new(
+            codex_config::types::WidgetsMode::Off,
+            None,
+        ),
+        widget_telemetry: Default::default(),
         pane_resize: None,
         passive_link_drag: None,
         sidebar_press: None,

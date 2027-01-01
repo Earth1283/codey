@@ -1369,6 +1369,10 @@ See the Codex keymap documentation for supported actions and examples."
 
         let agents_overview =
             agents_overview::AgentsOverviewState::new(local_settings.tui.agents_overview_grouping);
+        let widget_canvas = crate::widgets_canvas::WidgetCanvasState::new(
+            local_settings.tui.widgets,
+            Some(local_settings.codex_home.as_path()),
+        );
         let mut app = Self {
             statusline_picker: None,
             statusline_metrics,
@@ -1456,6 +1460,8 @@ See the Codex keymap documentation for supported actions and examples."
             zoomed_thread: None,
             exact_sidebar_width: None,
             divider_drag: None,
+            widget_canvas,
+            widget_telemetry: Default::default(),
             pane_resize: None,
             passive_link_drag: None,
             sidebar_press: None,

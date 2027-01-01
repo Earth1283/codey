@@ -409,6 +409,30 @@ impl App {
                     self.show_context_usage(from_web, result);
                 }
             }
+            AppEvent::ReadContextUsageForWidget => {
+                self.read_context_usage_for_widget(app_server);
+            }
+            AppEvent::WidgetContextUsageLoaded { key, result } => {
+                if app_server.backend_id() == key.backend_id
+                    && self.current_displayed_thread_id() == Some(key.thread_id)
+                {
+                    match result {
+                        Ok(usage) => {
+                            self.widget_telemetry
+                                .record_context_usage(key.thread_id, &usage);
+                        }
+                        Err(err) => {
+                            self.widget_telemetry.context_loading = false;
+                            self.widget_telemetry.context_error = Some(err);
+                        }
+                    }
+                    tui.frame_requester().schedule_frame();
+                }
+            }
+            AppEvent::HostStatsUpdated(sample) => {
+                self.widget_telemetry.record_host_sample(sample);
+                tui.frame_requester().schedule_frame();
+            }
             AppEvent::WebRemoteClientAction(action)
                 if !matches!(&action, WebClientAction::ListSessions | WebClientAction::OpenSession { .. } | WebClientAction::NewSession | WebClientAction::SetResponseMode { .. } | WebClientAction::SetModel { .. }) =>
             {
@@ -1437,6 +1461,9 @@ impl App {
             }
             AppEvent::OpenUsageMeter => {
                 self.chat_widget.dispatch_command(crate::slash_command::SlashCommand::Meter);
+            }
+            AppEvent::WidgetsCommand(args) => {
+                self.handle_widgets_command(tui, args);
             }
             AppEvent::OpenRateLimitResetCredits => {
                 let request_id = self.chat_widget.show_rate_limit_reset_loading_popup();

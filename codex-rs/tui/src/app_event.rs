@@ -399,6 +399,12 @@ pub(crate) enum AppEvent {
         from_web: bool,
         result: Result<codex_app_server_protocol::ThreadContextUsageResponse, String>,
     },
+    ReadContextUsageForWidget,
+    WidgetContextUsageLoaded {
+        key: ThreadKey,
+        result: Result<codex_app_server_protocol::ThreadContextUsageResponse, String>,
+    },
+    HostStatsUpdated(crate::host_stats::HostStatsSample),
     WebRemotePlanPromptOpened {
         markdown: Option<String>,
         context_usage_label: Option<String>,
@@ -1111,6 +1117,9 @@ pub(crate) enum AppEvent {
 
     /// Open the live meter from the `/usage` menu.
     OpenUsageMeter,
+
+    /// Toggle, arrange, or open the picker for fullscreen workflow widgets (`/widgets`).
+    WidgetsCommand(Option<String>),
 
     /// Open the reset-credit flow selected from the `/usage` menu.
     OpenRateLimitResetCredits,

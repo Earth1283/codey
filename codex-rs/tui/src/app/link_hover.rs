@@ -49,6 +49,9 @@ impl App {
         let buffer = tui.terminal.previous_buffer();
         if self.hovered_sidebar_target(previous_position)
             != self.hovered_sidebar_target(current_position)
+            || self
+                .widget_canvas
+                .hover_differs(previous_position, current_position)
             || self.hover_target_areas(self.hover_pointer(tui, previous), buffer)
                 != self.hover_target_areas(self.hover_pointer(tui, current), buffer)
         {
@@ -78,6 +81,9 @@ impl App {
         }
         if let Some(area) = self.menu_target_at(point) {
             return Some((vec![area], None));
+        }
+        if self.chat_widget.centered_dialog().is_none() && self.widget_canvas.contains_point(point) {
+            return None;
         }
         let passive = self
             .conversation_frame
@@ -375,6 +381,10 @@ impl App {
         } else if let Some(drag) = self.divider_drag {
             sidebar_divider = !drag.is_center();
             PointerShape::Resize
+        } else if let Some(widget_shape) =
+            self.widget_hover_pointer_shape(tui, tui.link_hover.position())
+        {
+            widget_shape
         } else if self.conversation_focus_available(tui)
             && tui.link_hover.mouse.is_some_and(|mouse| {
                 self.conversation_frame

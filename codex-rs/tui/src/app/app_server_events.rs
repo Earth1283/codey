@@ -528,6 +528,11 @@ impl App {
         self.cancel_stale_tools(app_server_client.backend_id(), &notification);
         self.handle_agent_picker_visibility_notification(app_server_client, &notification);
         if let ServerNotificationThreadTarget::Thread(id) = target {
+            if matches!(&notification, ServerNotification::TurnCompleted(_))
+                && Some(id) == self.current_displayed_thread_id()
+            {
+                self.widget_telemetry.mark_context_stale();
+            }
             self.observe_side_chat_notification(
                 app_server_client,
                 &notification,
