@@ -198,6 +198,14 @@ jobs:
           path: ${{ runner.temp }}/codex-musl-tools-${{ matrix.target }}
           key: nightly-musl-tools-v1-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('.github/scripts/install-musl-build-tools.sh', '.github/scripts/install-musl-openssl.sh') }}
 
+      - name: Prepare APT cache for archiving (Linux musl)
+        if: contains(matrix.target, 'linux-musl') && steps.apt_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /var/cache/apt/archives/partial
+          sudo chown -R "$USER:$USER" /var/cache/apt
+
       - name: Save APT cache (Linux musl)
         if: contains(matrix.target, 'linux-musl') && steps.apt_cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -231,10 +239,35 @@ jobs:
           fi
           "$PYTHON" "${GITHUB_WORKSPACE}/.github/scripts/prebuilt_v8_source.py" --metadata-only
 
+      - name: Configure Linux build swap headroom
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          free -h
+          df -h / /mnt 2>/dev/null || df -h /
+          swap_kib="$(awk '/^SwapTotal:/ { print $2 }' /proc/meminfo)"
+          ten_gib_kib=$((10 * 1024 * 1024))
+          if [[ "${swap_kib:-0}" -lt "$ten_gib_kib" ]] && [[ -d /mnt ]]; then
+            mnt_avail_kib="$(df -Pk /mnt | awk 'NR==2 { print $4 }')"
+            sixteen_gib_kib=$((16 * 1024 * 1024))
+            if [[ "${mnt_avail_kib:-0}" -ge "$sixteen_gib_kib" ]]; then
+              sudo fallocate -l 8G /mnt/codex-swapfile
+              sudo chmod 600 /mnt/codex-swapfile
+              sudo mkswap /mnt/codex-swapfile
+              sudo swapon /mnt/codex-swapfile
+              swapon --show
+              free -h
+            fi
+          fi
+
       - name: Build codey binary (Linux)
         if: runner.os == 'Linux'
         shell: bash
         env:
+          # Cap concurrent Cargo/LLVM jobs to avoid OOM runner shutdowns (exit 143)
+          # when codex-app-server, codex-tui, and codex-exec compile concurrently on 16 GB ubuntu-24.04 runners.
+          CARGO_BUILD_JOBS: "2"
           STABLE_GIT_COMMIT: ${{ github.sha }}
           TARGET: ${{ matrix.target }}
         run: |

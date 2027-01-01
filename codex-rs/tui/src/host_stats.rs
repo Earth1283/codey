@@ -83,10 +83,12 @@ impl HostStatsHistory {
 }
 
 #[derive(Default)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct CpuSampler {
     previous: Mutex<Option<(Instant, u64, u64, Option<u8>)>>,
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl CpuSampler {
     pub(crate) fn sample(&self, text: &str) -> Option<u8> {
         self.sample_at(text, Instant::now())
@@ -143,12 +145,14 @@ pub(crate) async fn read_host_stats_async(cpu: &CpuSampler) -> HostStatsSample {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct MemoryReading {
     pub(crate) percent: u8,
     pub(crate) used_bytes: u64,
     pub(crate) total_bytes: u64,
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_proc_stat_cpu(text: &str) -> Option<(u64, u64)> {
     let mut fields = text.lines().next()?.split_whitespace();
     if fields.next()? != "cpu" {
@@ -167,6 +171,7 @@ pub(crate) fn parse_proc_stat_cpu(text: &str) -> Option<(u64, u64)> {
     Some((total, idle))
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_meminfo(text: &str) -> Option<MemoryReading> {
     let read_kib = |field: &str| -> Option<u64> {
         text.lines().find_map(|line| {
@@ -188,6 +193,7 @@ pub(crate) fn parse_meminfo(text: &str) -> Option<MemoryReading> {
     })
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_loadavg(text: &str) -> Option<(f32, f32, f32)> {
     let mut parts = text.split_whitespace();
     let one = parts.next()?.parse::<f32>().ok()?;
@@ -209,6 +215,7 @@ fn detected_cpu_cores() -> Option<usize> {
     std::thread::available_parallelism().ok().map(usize::from)
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn percentage(used: u64, total: u64) -> Option<u8> {
     (total > 0).then(|| ((used.min(total) as f64 / total as f64) * 100.0).round() as u8)
 }

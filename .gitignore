@@ -94,3 +94,9 @@ CHANGELOG.ignore.md
 # Python bytecode files
 __pycache__/
 *.pyc
+
+# core dumps (ignore files named core, not directories like codex-rs/core/)
+core
+!core/
+core.[0-9]*
+*.core

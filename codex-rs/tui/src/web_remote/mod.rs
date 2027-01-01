@@ -688,7 +688,6 @@ struct ServerContext {
     pairing: Option<Arc<pairing::Pairing>>,
     shutdown: CancellationToken,
     uploads: Arc<uploads::Uploads>,
-    #[cfg(target_os = "linux")]
     cpu: Arc<host_stats::CpuSampler>,
 }
 
@@ -803,7 +802,6 @@ impl WebRemoteBridge {
             pairing: pairing.clone(),
             shutdown: shutdown.clone(),
             uploads: Arc::clone(&uploads),
-            #[cfg(target_os = "linux")]
             cpu: Arc::default(),
         });
         let shutdown_for_task = shutdown.clone();
